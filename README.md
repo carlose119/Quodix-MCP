@@ -1,44 +1,46 @@
 # Quodix MCP
 
-Evidencia verificable para agentes de IA, a partir de tus propios documentos.
+**English** | [Español](README.es.md)
 
-> **Estado:** en definición. Todavía no hay una versión instalable.
+Verifiable evidence for AI agents, from your own documents.
 
-Quodix será un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en tu PC. Permitirá que agentes como Claude Code, Codex, Pi Agent o gentle-shell busquen en los contratos, manuales y especificaciones de un proyecto, y que comprueben que cada cita textual existe en el documento.
+> **Status:** in definition. There is no installable version yet.
 
-## Qué hará
+Quodix will be an [MCP](https://modelcontextprotocol.io) server that runs on your computer. It will let agents such as Claude Code, Codex, Pi Agent or gentle-shell search a project's contracts, manuals and specifications, and check that every verbatim quote exists in the document.
 
-- Buscar por significado y por texto exacto en PDF, DOCX, Markdown y TXT.
-- Devolver citas con archivo, ubicación y texto literal.
-- Verificar citas sin usar IA.
-- Guardar un historial local de consultas.
-- Mantener separados los documentos de cada proyecto.
+## What it will do
 
-## Agentes previstos
+- Search PDF, DOCX, Markdown and TXT files by meaning and by exact text.
+- Return citations with the file, location and verbatim text.
+- Verify quotes without using AI.
+- Keep a local query history.
+- Keep each project's documents separate.
 
-- **Con vinculación automática en el MVP:** Claude Code, Codex, Pi Agent, gentle-shell y Claude Desktop.
-- **Con guía de configuración manual en el MVP:** OpenCode, Gemini CLI, Cursor y GitHub Copilot en VS Code.
-- **Otros:** cualquier cliente MCP compatible con `stdio`, con configuración genérica.
+## Planned agents
 
-## Privacidad
+- **Automatic linking in the MVP:** Claude Code, Codex, Pi Agent, gentle-shell and Claude Desktop.
+- **Manual setup guide in the MVP:** OpenCode, Gemini CLI, Cursor and GitHub Copilot in VS Code.
+- **Others:** any MCP client that supports `stdio`, with a generic configuration.
 
-Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba tu agente sí pueden llegar al proveedor del modelo que ese agente use.
+## Privacy
 
-## Estado del proyecto
+Quodix will not send your documents to any service. The passages your agent receives may still reach the provider of the model that agent uses.
 
-| Fase | Contenido | Estado |
+## Project status
+
+| Phase | Content | Status |
 |---|---|---|
-| 0 | Validación y comparación con alternativas | En curso: conjunto de pruebas listo |
-| 1 | MVP | Pendiente |
-| 2 | Uso diario | Pendiente |
-| 3 | Documentos complejos | Pendiente |
+| 0 | Validation and comparison with alternatives | In progress: evaluation set ready |
+| 1 | MVP | Pending |
+| 2 | Daily use | Pending |
+| 3 | Complex documents | Pending |
 
-## Documentación
+## Documentation
 
-- [PRD.md](PRD.md): requisitos, arquitectura y roadmap.
-- [eval/README.md](eval/README.md): documentos ficticios y preguntas para medir la calidad.
-- [AGENTS.md](AGENTS.md): instrucciones para agentes de IA que trabajen en este repositorio.
+- [PRD.md](PRD.md): requirements, architecture and roadmap (in Spanish).
+- [eval/README.md](eval/README.md): fictional documents and questions used to measure quality (in Spanish).
+- [AGENTS.md](AGENTS.md): instructions for AI agents working in this repository.
 
-## Licencia
+## License
 
 [Apache-2.0](LICENSE)

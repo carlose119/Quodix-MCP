@@ -6,7 +6,7 @@ Quodix MCP is a local RAG server that gives agents verifiable evidence and citat
 
 The project is in Phase 1 (MVP). `odd/tasks/mvp.md` lists the tasks and their status.
 
-Search, quote verification, history and the MCP server work. `quodix link`, `quodix doctor` and `quodix eval` do not exist yet.
+All the commands and MCP tools of the MVP work. It has not been released: `odd/tasks/mvp.md` lists what is missing.
 
 Commands, from the root:
 
@@ -39,12 +39,18 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/source.ts` | Finds a citation and the text around it |
 | `src/history.ts` | Stores queries and citations, in a separate database |
 | `src/server.ts` | MCP tools and the sync that runs when the server starts |
+| `src/link.ts` | Connects agents, and reads and edits their configuration files |
+| `src/doctor.ts` | Checks that change nothing in the project, the index or the models |
+| `src/eval.ts` | Measures the search with the questions of the user |
+| `src/terminal.ts` | Prints untrusted text without control characters |
 
 - Block text must stay verbatim, because quotes are verified against it. Keep `normalizePunctuation: false` in LiteParse.
 - In `src/server.ts`, standard output belongs to the protocol: log with `console.error`.
 - A search never downloads a model. Only the sync does, because agents stop waiting after about a minute.
 - Rebuilding the index must never delete the history. A problem with the history must never stop a search.
 - When an index table changes, increase `INDEX_VERSION` in `src/store.ts`.
+- Never run `quodix link` or a real agent against the user's own configuration while testing. Use temporary homes, confirm the isolation first, and stop if it fails.
+- Everything imported by `src/` must be in `dependencies`, not in `devDependencies`.
 - Models are pinned to a revision and a checksum. Update both together.
 - Any change to `src/verify.ts` needs a test with a quote that must be rejected. Accepting an altered quote is the worst possible bug.
 - `npm test` checks the recall, false alarm and abstention goals of the PRD. Do not lower them to make a change pass.

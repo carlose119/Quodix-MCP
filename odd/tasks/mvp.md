@@ -47,3 +47,4 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - L15: una corrida de `test/link.test.ts` se colgó y no se pudo reproducir en seis corridas más. Causa desconocida. Las pruebas ahora cortan cada comando a los dos minutos para identificarlo si se repite.
 - L16: una consulta real con Codex 0.153.4, Pi 1.5.2 y gentle-shell en Windows encontró la adenda vigente y verificó la cita. Pi necesita `exposure: "direct"` para mostrar las tools. No hay una PC con Claude Desktop para probarlo.
 - L17: la primera corrida de GitHub Actions pasó en Linux y falló en Windows: `better-sqlite3` 13 intenta compilarse. Se usa la 12.
+- L18: medición final en `docs/mvp-results.md`: se cumplen las metas, salvo la actualización de un PDF de 50 páginas con el equipo ocupado. Se corrigió una consulta que llevaba la búsqueda a 6 s con 500 documentos.

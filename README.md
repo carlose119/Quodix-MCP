@@ -145,6 +145,7 @@ Quodix will not send your documents to any service. The passages your agent rece
 ## Documentation
 
 - [PRD.md](PRD.md): requirements, architecture and roadmap (in Spanish).
+- [docs/mvp-results.md](docs/mvp-results.md): quality and speed of the MVP (in Spanish).
 - [docs/phase-0-results.md](docs/phase-0-results.md): comparison with alternatives (in Spanish).
 - [eval/README.md](eval/README.md): fictional documents and questions used to measure quality (in Spanish).
 - [AGENTS.md](AGENTS.md): instructions for AI agents working in this repository.

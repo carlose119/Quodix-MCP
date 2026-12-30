@@ -145,6 +145,7 @@ Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba 
 ## Documentación
 
 - [PRD.md](PRD.md): requisitos, arquitectura y roadmap.
+- [docs/mvp-results.md](docs/mvp-results.md): calidad y velocidad del MVP.
 - [docs/phase-0-results.md](docs/phase-0-results.md): comparación con alternativas.
 - [eval/README.md](eval/README.md): documentos ficticios y preguntas para medir la calidad.
 - [AGENTS.md](AGENTS.md): instrucciones para agentes de IA que trabajen en este repositorio (en inglés).

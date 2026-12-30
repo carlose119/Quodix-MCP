@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { EMBEDDER, RERANKER } from "../src/models.ts";
 import { Store } from "../src/store.ts";
 import Database from "better-sqlite3";
-import { createProject, denyAccess } from "./helpers.ts";
+import { createProject, denyAccess, ignoresPermissions } from "./helpers.ts";
 
 /** Without the reranker, because checking its file takes about a second. */
 function setUp(t: TestContext, files: Record<string, string>, config: object = {}) {
@@ -83,7 +83,7 @@ test("doctor stops at a wrong configuration and rejects arguments", (t) => {
   assert.deepEqual([extra.status, extra.stdout], [1, ""]);
 });
 
-test("doctor reports a data folder that cannot be written", { skip: process.getuid?.() === 0 }, (t) => {
+test("doctor reports a data folder that cannot be written", { skip: ignoresPermissions }, (t) => {
   const { dataDir, doctor } = setUp(t, {});
   const windows = process.platform === "win32";
   if (windows) execFileSync("icacls", [dataDir, "/deny", "*S-1-1-0:(WD,AD)"]);
@@ -160,7 +160,7 @@ trailer<</Root 1 0 R>>
   ]);
 });
 
-test("doctor reports files that changed or cannot be opened", { skip: process.getuid?.() === 0 }, (t) => {
+test("doctor reports files that changed or cannot be opened", { skip: ignoresPermissions }, (t) => {
   const { root, write, run, doctor } = setUp(t, { "docs/a.md": "uno", "docs/b.md": "dos", "docs/c.md": "tres", "docs/d.md": "cuatro" });
   run("sync");
   write("docs/a.md", "cambio");

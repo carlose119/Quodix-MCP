@@ -62,3 +62,17 @@ test("an index from an older version is emptied once and works again", (t) => {
   assert.equal(reopened.matchText("nuevo", 10, {}).length, 1);
   reopened.close();
 });
+
+test("text search stays fast with thousands of chunks", (t) => {
+  const store = new Store(join(createProject(t).base, "data"));
+  const words = "contrato plazo preaviso cliente proveedor factura servicio pago";
+  store.db.transaction(() => {
+    for (let i = 0; i < 3000; i++) store.replaceDocument(`docs/${i}.md`, "1", content(`${words} ${i}`));
+  })();
+  const start = performance.now();
+  const found = store.matchText(words.split(" ").map((word) => `"${word}"`).join(" OR "), 50, { folder: "docs" });
+  // It took several seconds when SQLite ran the search again for every chunk.
+  assert.ok(performance.now() - start < 1000);
+  assert.equal(found.length, 50);
+  store.close();
+});

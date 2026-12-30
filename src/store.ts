@@ -254,8 +254,9 @@ export class Store {
 
   /** Chunk ids, best first. */
   matchText(ftsQuery: string, limit: number, filter: ChunkFilter): number[] {
+    // The "+" makes SQLite search once and filter later, instead of searching again for every chunk of the filter.
     return this.db.prepare(`SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH @ftsQuery
-      AND rowid IN (SELECT id FROM chunks WHERE ${FILTER}) ORDER BY rank LIMIT @limit`)
+      AND +rowid IN (SELECT id FROM chunks WHERE ${FILTER}) ORDER BY rank LIMIT @limit`)
       .pluck().all({ ftsQuery, limit, ...filterValues(filter) }) as number[];
   }
 

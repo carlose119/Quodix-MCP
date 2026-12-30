@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { corpus, createProject, denyAccess } from "./helpers.ts";
+import { corpus, createProject, denyAccess, ignoresPermissions } from "./helpers.ts";
 
 const ok = (stdout: string, stderr = "") => ({ status: 0, stdout, stderr });
 
@@ -92,7 +92,7 @@ test("a missing folder stops the sync and keeps the index", (t) => {
   assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 1 unchanged\n"));
 });
 
-test("a file that cannot be opened keeps its indexed version", { skip: process.getuid?.() === 0 }, (t) => {
+test("a file that cannot be opened keeps its indexed version", { skip: ignoresPermissions }, (t) => {
   const { root, run } = createProject(t, { "docs/a.md": "a", "docs/b.md": "b" });
   run("init", "--dir", "docs");
   run("sync");
@@ -105,7 +105,7 @@ test("a file that cannot be opened keeps its indexed version", { skip: process.g
   assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 2 unchanged\n"));
 });
 
-test("a folder that cannot be listed keeps its indexed documents", { skip: process.getuid?.() === 0 }, (t) => {
+test("a folder that cannot be listed keeps its indexed documents", { skip: ignoresPermissions }, (t) => {
   const { root, write, run } = createProject(t, { "docs/a.md": "a", "docs/private/b.md": "b" });
   run("init", "--dir", "docs");
   run("sync");

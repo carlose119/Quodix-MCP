@@ -1,9 +1,13 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { download, EMBEDDER, embedPending, RERANKER } from "./models.ts";
+import { History } from "./history.ts";
+import { download, embedPending, RERANKER } from "./models.ts";
 import { FILE_TYPES } from "./parse.ts";
 import { initProject, loadProject, projectDataDir, projectFile, projectFolder, UserError } from "./project.ts";
 import { search } from "./search.ts";
+import { serve } from "./server.ts";
 import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
 import { verifyQuote } from "./verify.ts";
@@ -19,8 +23,13 @@ Commands:
   verify <quote>        Check that a quote is in the documents, word for word, and where.
                         Exits with 1 when it is not
     --file <file>       Check only this file
+  history               Show the searches made by agents
+  history search <text> Show the ones that include a text
+  history purge         Delete the ones --before <YYYY-MM-DD>, or --all
+  serve                 Start the MCP server, which agents run by themselves
+    --project <folder>  Project folder, if it is not the current one
 
-Run every command from the project folder.
+Run the other commands from the project folder.
 `;
 
 const REASONS = {
@@ -54,10 +63,15 @@ async function runSync(args: string[]): Promise<void> {
     for (const path of report.skippedLinks) warn(`Skipped symbolic link: ${path}`);
     for (const { path, error } of report.failed) warn(`Failed: ${path} (${error})`);
     if (report.failed.length) process.exitCode = 1;
+    if (report.removed.length && History.exists(projectDataDir(project.root))) {
+      const history = new History(projectDataDir(project.root));
+      const cited = history.countCited(report.removed);
+      history.close();
+      if (cited) warn(`The history still quotes ${cited} of the removed files. Use "quodix history purge" to delete it.`);
+    }
     try {
       await embedPending(store);
       // Downloaded here because an agent would give up waiting on its first question.
-      await download(EMBEDDER);
       if (project.retrieval.rerank) await download(RERANKER);
     } catch (error) {
       if (!(error instanceof UserError)) throw error;
@@ -157,11 +171,55 @@ async function runVerify(args: string[]): Promise<void> {
   }
 }
 
+function runHistory(args: string[]): void {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, options: { before: { type: "string" }, all: { type: "boolean" } },
+  });
+  const [action, ...words] = positionals;
+  if (action !== undefined && action !== "search" && action !== "purge") throw new UserError(`Unknown history command: ${action}`);
+  if (action === "search" && !words.length) throw new UserError('Missing text. Example: quodix history search "notice"');
+  if (action === "purge") {
+    if ((values.before === undefined) === !values.all) throw new UserError("Use either --before <YYYY-MM-DD> or --all");
+    if (values.before !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(values.before) || Number.isNaN(Date.parse(values.before)))) {
+      throw new UserError(`Not a date: ${values.before}. Use YYYY-MM-DD`);
+    }
+  }
+  const history = new History(projectDataDir(loadProject(process.cwd()).root));
+  try {
+    if (action === "purge") {
+      console.log(`${history.purge(values.before)} searches deleted`);
+      return;
+    }
+    const entries = history.list({ search: words.join(" ") || undefined, limit: 50 });
+    if (!entries.length) console.log("No searches found.");
+    for (const { at, client, query, evidence, latencyMs, citations } of entries) {
+      print([
+        `${at.slice(0, 16).replace("T", " ")} UTC, ${client ?? "unknown agent"}, ${latencyMs} ms, evidence ${evidence}`,
+        query,
+        ...citations.map((hit) => `  ${hit.citationId}  ${describeLocation(hit)}`),
+        "",
+      ].join("\n"));
+    }
+  } finally {
+    history.close();
+  }
+}
+
+function runServe(args: string[]): void {
+  const { values } = parseArgs({ args, options: { project: { type: "string" } } });
+  // Standard output belongs to the protocol. A stray message from a library would break it.
+  console.log = console.info = console.error;
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  serve(loadProject(resolve(values.project ?? ".")), version);
+}
+
 async function main([command, ...args]: string[]): Promise<void> {
   if (command === "init") init(args);
   else if (command === "sync") await runSync(args);
   else if (command === "search") await runSearch(args);
   else if (command === "verify") await runVerify(args);
+  else if (command === "history") runHistory(args);
+  else if (command === "serve") runServe(args);
   else if (!command || command === "--help" || command === "-h") console.log(HELP);
   else throw new UserError(`Unknown command: ${command}\n\n${HELP}`);
 }

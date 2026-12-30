@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -6,7 +7,7 @@ import type { Chunk } from "./chunk.ts";
 import type { Block, UnreadableReason } from "./parse.ts";
 
 /** Increase it whenever a table of the index changes. */
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 const DROP_INDEX = `
   DROP TABLE IF EXISTS blocks;
@@ -42,9 +43,11 @@ const SCHEMA = `
     section TEXT NOT NULL,
     first_block INTEGER NOT NULL,
     last_block INTEGER NOT NULL,
-    text TEXT NOT NULL
+    text TEXT NOT NULL,
+    citation_id TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);
+  CREATE INDEX IF NOT EXISTS chunks_citation ON chunks(citation_id);
   CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(context, text, tokenize = 'unicode61 remove_diacritics 2');
   CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(embedding FLOAT[384] distance_metric=cosine);
   CREATE TRIGGER IF NOT EXISTS chunks_delete AFTER DELETE ON chunks BEGIN
@@ -75,6 +78,8 @@ export interface Location {
 }
 
 export interface SearchHit extends Location {
+  /** Identifies this passage in this version of the document. */
+  citationId: string;
   path: string;
   sha256: string;
   section: string[];
@@ -87,6 +92,9 @@ export interface DocumentBlocks {
   sha256: string;
   blocks: { text: string; page: number | null; paragraph: number | null; firstLine: number | null }[];
 }
+
+const citationId = (path: string, sha256: string, chunk: Chunk): string =>
+  `c_${createHash("sha256").update(JSON.stringify([path, sha256, chunk.firstBlock, chunk.lastBlock, chunk.text])).digest("hex").slice(0, 12)}`;
 
 const FILTER = `document_id IN (
   SELECT id FROM documents
@@ -152,10 +160,11 @@ export class Store {
       ));
 
       const addChunk = this.db.prepare(
-        "INSERT INTO chunks (document_id, section, first_block, last_block, text) VALUES (?, ?, ?, ?, ?)");
+        "INSERT INTO chunks (document_id, section, first_block, last_block, text, citation_id) VALUES (?, ?, ?, ?, ?, ?)");
       const addText = this.db.prepare("INSERT INTO chunks_fts (rowid, context, text) VALUES (?, ?, ?)");
       for (const chunk of content.chunks) {
-        const chunkId = addChunk.run(id, JSON.stringify(chunk.section), chunk.firstBlock, chunk.lastBlock, chunk.text).lastInsertRowid;
+        const chunkId = addChunk.run(id, JSON.stringify(chunk.section), chunk.firstBlock, chunk.lastBlock, chunk.text,
+          citationId(path, sha256, chunk)).lastInsertRowid;
         addText.run(chunkId, `${path} ${chunk.section.join(" ")}`, chunk.text);
       }
     }).immediate();
@@ -201,7 +210,7 @@ export class Store {
   }
 
   hits(chunkIds: number[]): SearchHit[] {
-    const find = this.db.prepare(`SELECT d.path, d.sha256, c.section, c.text, min(b.page) AS page,
+    const find = this.db.prepare(`SELECT c.citation_id AS citationId, d.path, d.sha256, c.section, c.text, min(b.page) AS page,
         min(b.paragraph) AS firstParagraph, max(b.paragraph) AS lastParagraph,
         min(b.first_line) AS firstLine, max(b.last_line) AS lastLine
       FROM chunks c JOIN documents d ON d.id = c.document_id
@@ -209,9 +218,10 @@ export class Store {
       WHERE c.id = ? GROUP BY c.id`);
     return chunkIds.flatMap((id) => {
       const row = find.get(id) as (Record<"page" | "firstParagraph" | "lastParagraph" | "firstLine" | "lastLine", number | null>
-        & { path: string; sha256: string; section: string; text: string }) | undefined;
+        & { citationId: string; path: string; sha256: string; section: string; text: string }) | undefined;
       if (!row) return [];
       return [{
+        citationId: row.citationId,
         path: row.path,
         sha256: row.sha256,
         section: JSON.parse(row.section) as string[],
@@ -221,6 +231,20 @@ export class Store {
         ...(row.firstLine !== null && { lines: [row.firstLine, row.lastLine!] as [number, number] }),
       }];
     });
+  }
+
+  citation(id: string): { hit: SearchHit; documentId: number; firstBlock: number; lastBlock: number } | undefined {
+    const chunk = this.db.prepare(`SELECT id, document_id AS documentId, first_block AS firstBlock, last_block AS lastBlock
+      FROM chunks WHERE citation_id = ? LIMIT 1`).get(id) as
+      { id: number; documentId: number; firstBlock: number; lastBlock: number } | undefined;
+    if (!chunk) return undefined;
+    const { id: chunkId, ...position } = chunk;
+    return { hit: this.hits([chunkId])[0]!, ...position };
+  }
+
+  blocksText(documentId: number, first: number, last: number): string {
+    return (this.db.prepare("SELECT text FROM blocks WHERE document_id = ? AND position BETWEEN ? AND ? ORDER BY position")
+      .pluck().all(documentId, first, last) as string[]).join("\n\n");
   }
 
   /** Reads one document at a time, because the text of all of them may not fit in memory. */

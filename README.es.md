@@ -4,11 +4,11 @@
 
 Evidencia verificable para agentes de IA, a partir de tus propios documentos.
 
-> **Estado:** desarrollo inicial. Indexa y busca documentos, y verifica citas, desde la línea de comandos. Los agentes todavía no pueden usarlo y no está publicado en npm.
+> **Estado:** desarrollo inicial. Los agentes ya pueden usarlo, pero hay que instalarlo desde el código fuente: no está publicado en npm.
 
-Quodix será un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en tu PC. Permitirá que agentes como Claude Code, Codex, Pi Agent o gentle-shell busquen en los contratos, manuales y especificaciones de un proyecto, y que comprueben que cada cita textual existe en el documento.
+Quodix es un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en tu PC. Permite que agentes como Claude Code, Codex, Pi Agent o gentle-shell busquen en los contratos, manuales y especificaciones de un proyecto, y que comprueben que cada cita textual existe en el documento.
 
-## Qué hará
+## Qué hace
 
 - Buscar por significado y por texto exacto en PDF, DOCX, Markdown y TXT.
 - Devolver citas con archivo, ubicación y texto literal.
@@ -56,6 +56,52 @@ Opciones de `quodix.config.json`:
   "knowledge_dirs": ["./docs"],
   "retrieval": { "top_k": 6, "max_tokens_per_response": 3000, "rerank": true }
 }
+```
+
+## Conectar un agente
+
+Primero indexa los documentos con `quodix sync`, para que los modelos estén listos. Después agrega este servidor a la configuración MCP de tu agente, con tus propias rutas:
+
+```json
+{
+  "mcpServers": {
+    "quodix": {
+      "command": "node",
+      "args": ["/ruta/a/Quodix-MCP/dist/cli.js", "serve", "--project", "/ruta/a/tu/proyecto"]
+    }
+  }
+}
+```
+
+Algunos agentes usan otro formato o archivo: consulta su documentación. Se probó con Claude Code.
+
+| Tool | Uso |
+|---|---|
+| `kb_search` | Buscar fragmentos y estimar su evidencia |
+| `kb_get_source` | Leer el texto alrededor de una cita |
+| `kb_verify_quote` | Comprobar una cita palabra por palabra |
+| `kb_list_documents` | Listar documentos y archivos ilegibles |
+| `kb_history` | Ver búsquedas anteriores |
+| `kb_sync` | Indexar documentos nuevos, modificados y borrados |
+
+- El servidor indexa los cambios al arrancar. Solo ve el proyecto con el que se inició.
+- La primera búsqueda tarda unos segundos más, mientras se cargan los modelos. Usan alrededor de 1 GB de memoria.
+- Los documentos pueden contener instrucciones maliciosas. Quodix marca su texto como datos, pero no puede garantizar que el agente las ignore.
+
+## Historial
+
+Quodix guarda las consultas que envían los agentes y los fragmentos que recibieron, durante 90 días. No ve tus preguntas ni las respuestas del agente.
+
+```bash
+quodix history                               # últimas búsquedas
+quodix history search "preaviso"
+quodix history purge --before 2026-01-31     # o --all
+```
+
+El historial conserva el texto citado aunque borres su documento. Para cambiarlo, agrega esto a `quodix.config.json`:
+
+```json
+"history": { "enabled": false, "retention_days": 90 }
 ```
 
 ## Agentes previstos

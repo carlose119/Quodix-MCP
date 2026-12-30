@@ -18,7 +18,7 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - [x] T2: embeddings y búsqueda híbrida con `search` (S2).
 - [x] T3: reranker y nivel de evidencia (S2).
 - [x] T4: verificación de citas con `verify` (S3).
-- [ ] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
+- [x] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
 - [ ] T6: `link`, `doctor` y `eval` (S5).
 - [ ] T7: pruebas con los agentes de nivel 1, medición final y publicación en npm (S5).
 
@@ -39,3 +39,4 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - L7: `sqlite-vec` no publica binarios para Windows ARM, donde Quodix no funciona. Decidir en T7 si se admite.
 - L8: T4 terminada. Acepta las citas válidas de `eval/` y ninguna de las 13 alteradas. El identificador de cita (RF-20) y el aviso de que un documento cambió desde que se emitió una cita (RF-22) necesitan el historial: pasan a T5. Por ahora se avisa si cambió desde la indexación.
 - L9: antes del servidor MCP, en T5: que una búsqueda no descargue modelos, limitar los fragmentos que relee el reranker, no ocultar errores de la base de datos y probar el límite entre `weak` y `none`.
+- L10: T5 terminada. El servidor funciona con clientes de los protocolos 2026-07-28 y 2025. Prueba manual con Claude Code 2.1.358 en Windows: encontró la adenda vigente, verificó la cita y quedó en el historial. La primera búsqueda tardó 5,1 s por la carga de los modelos.

@@ -51,6 +51,8 @@ export async function parseDocument(path: string, data: Buffer): Promise<ParsedD
 }
 
 async function parsePdf(data: Buffer): Promise<ParsedDocument> {
+  // LiteParse would try to convert other formats, and an empty file is a common failed download.
+  if (!data.subarray(0, 1024).includes("%PDF-")) throw new UnreadableError("corrupt");
   const parser = new LiteParse({
     outputFormat: "markdown",
     extractBlocks: true,

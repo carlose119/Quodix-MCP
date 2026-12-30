@@ -186,9 +186,9 @@ El servidor solo ve la consulta que envía el agente, que puede diferir de la pr
 
 | Tool | Propósito | Parámetros |
 |---|---|---|
-| `kb_search` | Buscar evidencia | `query`, `top_k?`, `filters?` |
+| `kb_search` | Buscar evidencia | `query`, `top_k?`, `folder?`, `type?` |
 | `kb_get_source` | Ampliar el contexto de una cita | `citation_id`, `context?` |
-| `kb_verify_quote` | Comprobar una cita textual | `quote`, `document_id?` |
+| `kb_verify_quote` | Comprobar una cita textual | `quote`, `path?` |
 | `kb_list_documents` | Listar documentos y su estado | `folder?`, `status?` |
 | `kb_history` | Consultar búsquedas anteriores | `search?`, `from?`, `to?`, `limit?` |
 | `kb_sync` | Sincronizar los cambios | Ninguno |
@@ -206,7 +206,6 @@ Ejemplo de respuesta de `kb_search`:
   "results": [
     {
       "citation_id": "c_7f3a91",
-      "document_id": "d_21bc",
       "path": "contratos/acuerdo_nivel_servicio.pdf",
       "location": { "page": 12, "section": "8.3 Rescisión" },
       "quote": "Cualquiera de las partes podrá rescindir el contrato con un preaviso de treinta (30) días.",

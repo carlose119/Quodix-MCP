@@ -4,11 +4,11 @@
 
 Verifiable evidence for AI agents, from your own documents.
 
-> **Status:** early development. It indexes and searches documents, and verifies quotes, from the command line. Agents cannot use it yet, and it is not published on npm.
+> **Status:** early development. Agents can already use it, but it must be installed from source: it is not published on npm.
 
-Quodix will be an [MCP](https://modelcontextprotocol.io) server that runs on your computer. It will let agents such as Claude Code, Codex, Pi Agent or gentle-shell search a project's contracts, manuals and specifications, and check that every verbatim quote exists in the document.
+Quodix is an [MCP](https://modelcontextprotocol.io) server that runs on your computer. It lets agents such as Claude Code, Codex, Pi Agent or gentle-shell search a project's contracts, manuals and specifications, and check that every verbatim quote exists in the document.
 
-## What it will do
+## What it does
 
 - Search PDF, DOCX, Markdown and TXT files by meaning and by exact text.
 - Return citations with the file, location and verbatim text.
@@ -56,6 +56,52 @@ Optional settings in `quodix.config.json`:
   "knowledge_dirs": ["./docs"],
   "retrieval": { "top_k": 6, "max_tokens_per_response": 3000, "rerank": true }
 }
+```
+
+## Connect an agent
+
+Index the documents first with `quodix sync`, so that the models are ready. Then add this server to the MCP configuration of your agent, with your own paths:
+
+```json
+{
+  "mcpServers": {
+    "quodix": {
+      "command": "node",
+      "args": ["/path/to/Quodix-MCP/dist/cli.js", "serve", "--project", "/path/to/your/project"]
+    }
+  }
+}
+```
+
+Some agents use a different format or file: check their documentation. It has been tested with Claude Code.
+
+| Tool | Use |
+|---|---|
+| `kb_search` | Search passages and estimate their evidence |
+| `kb_get_source` | Read the text around a citation |
+| `kb_verify_quote` | Check a quote word for word |
+| `kb_list_documents` | List documents and unreadable files |
+| `kb_history` | See previous searches |
+| `kb_sync` | Index new, changed and deleted documents |
+
+- The server indexes changes when it starts. It only sees the project it was started with.
+- The first search takes a few more seconds, while the models load. They use about 1 GB of memory.
+- Documents may contain malicious instructions. Quodix marks their text as data, but it cannot guarantee that the agent ignores them.
+
+## History
+
+Quodix stores the queries sent by agents and the passages they received, for 90 days. It does not see your questions or the agent's answers.
+
+```bash
+quodix history                               # latest searches
+quodix history search "notice period"
+quodix history purge --before 2026-01-31     # or --all
+```
+
+The history keeps quoted text even after you delete its document. To change it, add this to `quodix.config.json`:
+
+```json
+"history": { "enabled": false, "retention_days": 90 }
 ```
 
 ## Planned agents

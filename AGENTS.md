@@ -6,7 +6,7 @@ Quodix MCP is a local RAG server that gives agents verifiable evidence and citat
 
 The project is in Phase 1 (MVP). `odd/tasks/mvp.md` lists the tasks and their status.
 
-`quodix init`, `quodix sync`, `quodix search` and `quodix verify` work. History and the MCP server do not exist yet.
+Search, quote verification, history and the MCP server work. `quodix link`, `quodix doctor` and `quodix eval` do not exist yet.
 
 Commands, from the root:
 
@@ -36,8 +36,15 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/models.ts` | Downloads, checks and runs the local models |
 | `src/search.ts` | Merges text and vector results, reranks them and rates the evidence |
 | `src/verify.ts` | Finds quotes in the indexed text, without models |
+| `src/source.ts` | Finds a citation and the text around it |
+| `src/history.ts` | Stores queries and citations, in a separate database |
+| `src/server.ts` | MCP tools and the sync that runs when the server starts |
 
 - Block text must stay verbatim, because quotes are verified against it. Keep `normalizePunctuation: false` in LiteParse.
+- In `src/server.ts`, standard output belongs to the protocol: log with `console.error`.
+- A search never downloads a model. Only the sync does, because agents stop waiting after about a minute.
+- Rebuilding the index must never delete the history.
+- When an index table changes, increase `INDEX_VERSION` in `src/store.ts`.
 - Models are pinned to a revision and a checksum. Update both together.
 - Any change to `src/verify.ts` needs a test with a quote that must be rejected. Accepting an altered quote is the worst possible bug.
 - `npm test` checks the recall, false alarm and abstention goals of the PRD. Do not lower them to make a change pass.

@@ -134,6 +134,20 @@ export class Store {
     return new Store(dataDir);
   }
 
+  /** Whether opening this index would empty it, because an older version created it. Changes nothing. */
+  static isOutdated(dataDir: string): boolean {
+    let db: Database.Database | undefined;
+    try {
+      db = new Database(join(dataDir, INDEX_FILE), { readonly: true });
+      return db.pragma("user_version", { simple: true }) !== INDEX_VERSION;
+    } catch (error) {
+      if (isDamage(error)) return false;
+      throw error;
+    } finally {
+      db?.close();
+    }
+  }
+
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dataDir, INDEX_FILE));

@@ -67,6 +67,13 @@ test("a network folder in the configuration is rejected without opening it", { s
   assert.equal(run("sync").stderr, "Folder is outside the project: \\\\192.0.2.1\\share\n");
 });
 
+test("a folder that reaches the project through a link is accepted", (t) => {
+  const { base, root, write, run } = createProject(t, { "docs/a.md": "a" });
+  symlinkSync(root, join(base, "alias"), "junction");
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: [join(base, "alias", "docs")] }));
+  assert.deepEqual(run("sync"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n"));
+});
+
 test("symbolic links inside a folder are skipped and reported", (t) => {
   const { base, root, run } = createProject(t, { "docs/a.md": "a" });
   mkdirSync(join(base, "secret"));

@@ -15,6 +15,8 @@ Commands, from the root:
 - `npm test`: runs all tests. They use temporary folders and never your real index. The first run downloads the models (about 725 MB) to `node_modules/.cache`.
 - `npm run build`: compiles to `dist/`.
 
+GitHub Actions runs them on Windows, macOS and Linux for every PR (`.github/workflows/ci.yml`), and installs the package as a user would.
+
 Commands, from `eval/`, the evaluation set with fictional documents:
 
 - `npm ci`: installs its own dependencies.

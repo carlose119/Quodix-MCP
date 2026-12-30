@@ -8,7 +8,7 @@ import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { loadProject, UserError, type Project } from "./project.ts";
+import { isNetworkPath, loadProject, UserError, type Project } from "./project.ts";
 import { print } from "./terminal.ts";
 
 export interface AgentLink {
@@ -101,9 +101,6 @@ function claudeKey(root: string): string {
   }
   return folder.replaceAll("\\", "/");
 }
-
-/** On Windows, opening one of these paths sends the user's credentials to its server. */
-const isNetworkPath = (path: string): boolean => process.platform === "win32" && /^[\\/]{2}/.test(path);
 
 /** Otherwise a cloned repository could make Quodix copy or change a private file of the user. */
 function rejectLinks(file: string): void {
@@ -337,7 +334,8 @@ export function findLinks(project: Project): AgentLink[] {
       const server = asServer(servers[serverName(agent, project, servers)]);
       if (!server) return [];
       const paths = [server.command, ...server.args.slice(0, Math.max(0, server.args.indexOf("serve")))];
-      const network = [...paths, linkedProject(server) ?? ""].find((path) => path !== project.root && isNetworkPath(path));
+      const network = [...paths, linkedProject(server) ?? ""]
+        .find((path) => path !== project.root && path !== serverFor(project).args[0] && isNetworkPath(path));
       if (network) return [{ agent, problem: `it uses a network path, which was not opened: ${network}. ${again}` }];
       if (!isFor(project, server)) return [{ agent, problem: `it is connected to another project: ${linkedProject(server)}. ${again}` }];
       const missing = paths.find((path) => isAbsolute(path) && !existsSync(path));

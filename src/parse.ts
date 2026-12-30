@@ -33,6 +33,8 @@ const parsers: Record<string, (data: Buffer) => ParsedDocument | Promise<ParsedD
   ".txt": (data) => ({ blocks: parseLines(data, false), emptyPages: [] }),
 };
 
+export const FILE_TYPES = Object.keys(parsers).map((extension) => extension.slice(1));
+
 export const isSupported = (path: string): boolean => extname(path).toLowerCase() in parsers;
 
 export interface ParsedDocument {

@@ -10,7 +10,7 @@ export interface Project {
   name: string;
   /** Absolute, resolved and inside the root. */
   knowledgeDirs: string[];
-  retrieval: { topK: number; maxTokens: number };
+  retrieval: { topK: number; maxTokens: number; rerank: boolean };
 }
 
 /** An error the user can fix. The CLI prints its message without a stack trace. */
@@ -21,7 +21,7 @@ export const isInside = (root: string, path: string): boolean => {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
 
-function resolveKnowledgeDir(root: string, dir: string): string {
+function resolveFolder(root: string, dir: string): string {
   const path = resolve(root, dir);
   if (!existsSync(path) || !statSync(path).isDirectory()) throw new UserError(`Folder not found: ${dir}`);
   const real = realpathSync.native(path);
@@ -54,17 +54,24 @@ export function loadProject(directory: string): Project {
   if (!Array.isArray(dirs) || !dirs.length || !dirs.every((d) => typeof d === "string")) {
     throw new UserError(`${CONFIG_FILE}: "knowledge_dirs" must be a non-empty list of folders`);
   }
-  const { top_k: topK, max_tokens_per_response: maxTokens } = (retrieval ?? {}) as Record<string, unknown>;
+  const { top_k: topK, max_tokens_per_response: maxTokens, rerank = true } = (retrieval ?? {}) as Record<string, unknown>;
+  if (typeof rerank !== "boolean") throw new UserError(`${CONFIG_FILE}: "retrieval.rerank" must be true or false`);
   return {
     root,
     name,
-    knowledgeDirs: dirs.map((dir) => resolveKnowledgeDir(root, dir)),
+    knowledgeDirs: dirs.map((dir) => resolveFolder(root, dir)),
     retrieval: {
       topK: readInteger(topK, "retrieval.top_k", 6, 1, 50),
       // The minimum always leaves room for one complete passage.
       maxTokens: readInteger(maxTokens, "retrieval.max_tokens_per_response", 3000, 500, 100_000),
+      rerank,
     },
   };
+}
+
+/** Relative to the project, with forward slashes. Empty for the project folder itself. */
+export function projectFolder(project: Project, folder: string): string {
+  return relative(project.root, resolveFolder(project.root, folder)).replaceAll(sep, "/");
 }
 
 export function initProject(directory: string, dirs: string[]): string {
@@ -72,7 +79,7 @@ export function initProject(directory: string, dirs: string[]): string {
   const file = join(root, CONFIG_FILE);
   if (existsSync(file)) throw new UserError(`${CONFIG_FILE} already exists`);
   const knowledgeDirs = dirs.map((dir) => {
-    const rel = relative(root, resolveKnowledgeDir(root, dir)).replaceAll(sep, "/");
+    const rel = relative(root, resolveFolder(root, dir)).replaceAll(sep, "/");
     return rel ? `./${rel}` : ".";
   });
   writeFileSync(file, `${JSON.stringify({ project_name: basename(root), knowledge_dirs: knowledgeDirs }, null, 2)}\n`);

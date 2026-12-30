@@ -61,9 +61,9 @@ export interface StoredDocument {
 }
 
 export interface ChunkFilter {
-  /** Folder relative to the project, with forward slashes. */
+  /** Folder relative to the project, with forward slashes. Empty for all. */
   folder?: string;
-  /** File extension without the dot. */
+  /** Lower-case file extension without the dot. */
   type?: string;
 }
 
@@ -84,8 +84,7 @@ const FILTER = `document_id IN (
     AND (@type IS NULL OR lower(substr(path, -length(@type))) = @type))`;
 
 const filterValues = ({ folder, type }: ChunkFilter) => {
-  const prefix = folder?.replace(/^\.\//, "").replace(/\/+$/, "");
-  return { folder: prefix && prefix !== "." ? `${prefix}/` : null, type: type ? `.${type.toLowerCase()}` : null };
+  return { folder: folder ? `${folder}/` : null, type: type ? `.${type}` : null };
 };
 
 export type DocumentContent = { blocks: Block[]; chunks: Chunk[]; emptyPages: number[] } | { unreadable: UnreadableReason };

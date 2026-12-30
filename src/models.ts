@@ -1,14 +1,20 @@
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline as pipe } from "node:stream/promises";
-import { env, pipeline } from "@huggingface/transformers";
+import { AutoModelForSequenceClassification, AutoTokenizer, env, pipeline } from "@huggingface/transformers";
 import { dataDir, UserError } from "./project.ts";
 import type { Store } from "./store.ts";
 
-/** Pinned to one revision. Every file is checked before it is used. */
-export const EMBEDDER = {
+interface Model {
+  name: string;
+  url: string;
+  /** SHA-256 of each file, checked when it is downloaded. */
+  files: Record<string, string>;
+}
+
+export const EMBEDDER: Model = {
   name: "multilingual-e5-small",
   url: "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78",
   files: {
@@ -19,9 +25,20 @@ export const EMBEDDER = {
   },
 };
 
+export const RERANKER: Model = {
+  name: "bge-reranker-v2-m3",
+  url: "https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/resolve/6f5ff65298512715a1e669753bc754d2bc8f367b",
+  files: {
+    "config.json": "122e922dcfed6503c8721e6fe1daf090340c3d95ca7f3aa3a72730b321a51cfd",
+    "tokenizer_config.json": "b87c8703482b0300d3da30e201519aa641f6a450f5eb5bf1e624afbf70c74d80",
+    "tokenizer.json": "8bf8afbfd11306bd872018c53bfdf2e160a56f8edbcf49933324404791c148d3",
+    "onnx/model_quantized.onnx": "912fc1215c2dbff6499700534bd8d31253af01573861abbfc43afd1fab6cce5d",
+  },
+};
+
 export const modelsDir = (): string => join(dataDir(), "models");
 
-export async function download(model: { name: string; url: string; files: Record<string, string> }, folder = modelsDir()): Promise<void> {
+export async function download(model: Model, folder = modelsDir()): Promise<void> {
   const missing = Object.entries(model.files).filter(([file]) => !existsSync(join(folder, model.name, file)));
   if (missing.length) console.error(`Downloading the ${model.name} model (first use only)...`);
   for (const [file, sha256] of missing) {
@@ -53,19 +70,62 @@ export async function download(model: { name: string; url: string; files: Record
   }
 }
 
-export type Embed = (texts: string[]) => Promise<number[][]>;
+/** Deletes files damaged after the download, so the next run downloads them again. */
+export async function removeDamagedFiles(model: Model, folder = modelsDir()): Promise<string[]> {
+  const damaged: string[] = [];
+  for (const [file, sha256] of Object.entries(model.files)) {
+    const path = join(folder, model.name, file);
+    const hash = createHash("sha256");
+    await pipe(createReadStream(path), hash);
+    if (hash.digest("hex") === sha256) continue;
+    rmSync(path);
+    damaged.push(file);
+  }
+  return damaged;
+}
 
-let embedder: Promise<Embed> | undefined;
-
-function loadEmbedder(): Promise<Embed> {
-  return (embedder ??= (async () => {
-    await download(EMBEDDER);
+/** Loads a model once per process. A failed load can be tried again. */
+function lazy<T>(model: Model, load: () => Promise<T>): () => Promise<T> {
+  let loading: Promise<T> | undefined;
+  return () => (loading ??= (async () => {
+    await download(model);
     env.allowRemoteModels = false;
     env.localModelPath = modelsDir();
-    const extract = await pipeline("feature-extraction", EMBEDDER.name, { dtype: "q8" });
-    return async (texts) => (await extract(texts, { pooling: "mean", normalize: true })).tolist() as number[][];
-  })());
+    try {
+      return await load();
+    } catch (error) {
+      if ((await removeDamagedFiles(model)).length) {
+        throw new UserError(`The ${model.name} model was damaged and has been removed. Run "quodix sync" to download it again.`);
+      }
+      throw error;
+    }
+  })().catch((error) => {
+    loading = undefined;
+    throw error;
+  }));
 }
+
+export const loadEmbedder = lazy(EMBEDDER, async () => {
+  const extract = await pipeline("feature-extraction", EMBEDDER.name, { dtype: "q8" });
+  return async (texts: string[]) => (await extract(texts, { pooling: "mean", normalize: true })).tolist() as number[][];
+});
+
+/** Scores how well each passage answers the query. Higher is better; the scale has no fixed limits. */
+export const loadReranker = lazy(RERANKER, async () => {
+  const tokenizer = await AutoTokenizer.from_pretrained(RERANKER.name);
+  const model = await AutoModelForSequenceClassification.from_pretrained(RERANKER.name, { dtype: "q8" });
+  return async (query: string, passages: string[]): Promise<number[]> => {
+    const inputs = await tokenizer(passages.map(() => query), {
+      text_pair: passages, padding: true, truncation: true, max_length: 512,
+    });
+    const { logits } = await model(inputs);
+    return (logits.tolist() as number[][]).map(([score]) => score!);
+  };
+});
+
+/** The file and its headings often say what a passage is about, such as the client or the version. */
+export const withContext = ({ path, section, text }: { path: string; section: string[]; text: string }): string =>
+  `${path.replace(/[/_.-]/g, " ")} | ${section.join(" | ")}\n${text}`;
 
 /** The model was trained with these prefixes. */
 export async function embedQuery(query: string): Promise<number[]> {
@@ -77,8 +137,7 @@ export async function embedQuery(query: string): Promise<number[]> {
 export async function embedPending(store: Store): Promise<void> {
   for (let batch = store.chunksWithoutVector(8); batch.length; batch = store.chunksWithoutVector(8)) {
     const embed = await loadEmbedder();
-    const vectors = await embed(batch.map(({ path, section, text }) =>
-      `passage: ${path.replace(/[/_.-]/g, " ")} | ${section.join(" | ")}\n${text}`));
+    const vectors = await embed(batch.map((chunk) => `passage: ${withContext(chunk)}`));
     store.addVectors(batch.map(({ id }, index) => ({ id, vector: vectors[index]! })));
   }
 }

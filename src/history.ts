@@ -46,24 +46,35 @@ export interface HistoryFilter {
   limit: number;
 }
 
+/** Ignores case and accents, as the search of documents does. */
+const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** Kept apart from the index, which can be rebuilt from the documents. The history cannot. */
 export class History {
   private readonly db: Database.Database;
 
-  constructor(dataDir: string) {
+  /** Deletes the entries older than the retention period now and every time the history is used. */
+  constructor(dataDir: string, private readonly retentionDays: number) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dataDir, "history.db"));
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("secure_delete = ON");
     this.db.exec(SCHEMA);
+    this.db.function("fold", { deterministic: true }, (text) => fold(String(text)));
+    this.expire();
   }
 
   static exists(dataDir: string): boolean {
     return existsSync(join(dataDir, "history.db"));
   }
 
+  private expire(): void {
+    this.purge(new Date(Date.now() - this.retentionDays * 86_400_000).toISOString());
+  }
+
   add(entry: Omit<HistoryEntry, "at">): void {
+    this.expire();
     this.db.transaction(() => {
       const id = this.db.prepare(
         "INSERT INTO queries (at, client, query, filters, evidence, latency_ms) VALUES (?, ?, ?, ?, ?, ?)",
@@ -76,8 +87,9 @@ export class History {
 
   /** Newest first. */
   list({ search, from, to, limit }: HistoryFilter): HistoryEntry[] {
+    this.expire();
     const rows = this.db.prepare(`SELECT id, at, client, query, filters, evidence, latency_ms AS latencyMs FROM queries
-      WHERE (@search IS NULL OR instr(lower(query), lower(@search)))
+      WHERE (@search IS NULL OR instr(fold(query), fold(@search)))
         AND (@from IS NULL OR at >= @from) AND (@to IS NULL OR at <= @to)
       ORDER BY id DESC LIMIT @limit`).all({ search: search ?? null, from: from ?? null, to: to ?? null, limit });
     const citations = this.db.prepare("SELECT hit FROM citations WHERE query_id = ? ORDER BY position").pluck();
@@ -100,14 +112,18 @@ export class History {
     return paths.filter((path) => cited.get(path)).length;
   }
 
-  /** Deletes the queries before an ISO date, or all of them. Returns how many. */
-  purge(before?: string): number {
-    return this.db.prepare("DELETE FROM queries WHERE @before IS NULL OR at < @before").run({ before: before ?? null }).changes;
+  /**
+   * Deletes the queries before an ISO date, or all of them. The text is "erased" when it is no longer
+   * in the files either, which has to wait if another process is reading the history.
+   */
+  purge(before?: string): { deleted: number; erased: boolean } {
+    const { changes: deleted } = this.db.prepare("DELETE FROM queries WHERE @before IS NULL OR at < @before")
+      .run({ before: before ?? null });
+    const erased = !deleted || this.db.pragma("wal_checkpoint(TRUNCATE)", { simple: true }) === 0;
+    return { deleted, erased };
   }
 
   close(): void {
     this.db.close();
   }
 }
-
-export const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString();

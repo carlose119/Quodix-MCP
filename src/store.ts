@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import type { Chunk } from "./chunk.ts";
 import type { Block, UnreadableReason } from "./parse.ts";
+import { UserError } from "./project.ts";
 
 /** Increase it whenever a table of the index changes. */
 const INDEX_VERSION = 2;
@@ -107,12 +108,54 @@ const filterValues = ({ folder, type }: ChunkFilter) => {
 
 export type DocumentContent = { blocks: Block[]; chunks: Chunk[]; emptyPages: number[] } | { unreadable: UnreadableReason };
 
+export class DamagedIndexError extends UserError {
+  constructor() {
+    super('The index is damaged. Run "quodix sync --rebuild" to create it again. The history is kept.');
+  }
+}
+
+const INDEX_FILE = "index.db";
+
+const isDamage = (error: unknown): boolean => /^SQLITE_(NOTADB|CORRUPT)/.test((error as { code?: string }).code ?? "");
+
 export class Store {
   readonly db: Database.Database;
 
+  /** Opens an index to fill it again. A damaged one is deleted, because it can be rebuilt from the documents. */
+  static rebuild(dataDir: string): Store {
+    try {
+      const store = new Store(dataDir);
+      if (store.isHealthy()) return store;
+      store.close();
+    } catch (error) {
+      if (!(error instanceof DamagedIndexError)) throw error;
+    }
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(join(dataDir, INDEX_FILE + suffix), { force: true });
+    return new Store(dataDir);
+  }
+
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    this.db = new Database(join(dataDir, "index.db"));
+    this.db = new Database(join(dataDir, INDEX_FILE));
+    try {
+      this.prepare();
+    } catch (error) {
+      this.db.close();
+      throw isDamage(error) ? new DamagedIndexError() : error;
+    }
+  }
+
+  /** Checks the structure of the file. It takes longer with a large index. */
+  isHealthy(): boolean {
+    try {
+      return this.db.pragma("quick_check", { simple: true }) === "ok";
+    } catch (error) {
+      if (isDamage(error)) return false;
+      throw error;
+    }
+  }
+
+  private prepare(): void {
     sqliteVec.load(this.db);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");

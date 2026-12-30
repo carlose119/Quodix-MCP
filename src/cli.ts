@@ -54,7 +54,8 @@ function init(args: string[]): void {
 async function runSync(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { rebuild: { type: "boolean" } } });
   const project = loadProject(process.cwd());
-  const store = new Store(projectDataDir(project.root));
+  const dataDir = projectDataDir(project.root);
+  const store = values.rebuild ? Store.rebuild(dataDir) : new Store(dataDir);
   try {
     const report = await sync(project, store, values);
     console.log(`${report.added.length} added, ${report.updated.length} updated, ${report.removed.length} removed, ${report.unchanged} unchanged`);
@@ -63,8 +64,8 @@ async function runSync(args: string[]): Promise<void> {
     for (const path of report.skippedLinks) warn(`Skipped symbolic link: ${path}`);
     for (const { path, error } of report.failed) warn(`Failed: ${path} (${error})`);
     if (report.failed.length) process.exitCode = 1;
-    if (report.removed.length && History.exists(projectDataDir(project.root))) {
-      const history = new History(projectDataDir(project.root));
+    if (report.removed.length && History.exists(dataDir)) {
+      const history = new History(dataDir, project.history.retentionDays);
       const cited = history.countCited(report.removed);
       history.close();
       if (cited) warn(`The history still quotes ${cited} of the removed files. Use "quodix history purge" to delete it.`);
@@ -185,10 +186,13 @@ function runHistory(args: string[]): void {
       throw new UserError(`Not a date: ${values.before}. Use YYYY-MM-DD`);
     }
   }
-  const history = new History(projectDataDir(loadProject(process.cwd()).root));
+  const project = loadProject(process.cwd());
+  const history = new History(projectDataDir(project.root), project.history.retentionDays);
   try {
     if (action === "purge") {
-      console.log(`${history.purge(values.before)} searches deleted`);
+      const { deleted, erased } = history.purge(values.before);
+      console.log(`${deleted} searches deleted`);
+      if (!erased) warn("An agent is using the history, so some deleted text may stay on disk until it closes.");
       return;
     }
     const entries = history.list({ search: words.join(" ") || undefined, limit: 50 });

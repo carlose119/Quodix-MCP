@@ -44,6 +44,7 @@ quodix verify "thirty (30) days"   # checks a quote word for word, without AI
 - `quodix verify` tolerates only spaces, line breaks, word breaks and quotation mark styles. A different number, word, sign or capital letter is reported as not found.
 - A verified quote exists in the document, but it can still be misleading out of context: "shall be renewed" is also part of "under no circumstances shall be renewed". Read the passage shown.
 - `quodix sync` lists the files it cannot read, such as scans, damaged files and password-protected files.
+- If the index is damaged, `quodix sync --rebuild` creates it again.
 - To exclude files, create `.quodixignore` in the project folder. It uses the `.gitignore` syntax.
 - Folders must be inside the project. Symbolic links are skipped.
 - The index contains the text of your documents, unencrypted. It is stored in your user data folder, outside the project.

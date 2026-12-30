@@ -66,6 +66,7 @@ async function rate(query: string, hits: SearchHit[], warnings: string[]): Promi
     const first = hits.slice(0, MAX_RERANKED);
     const scores = await (await loadReranker())(query, first.map(withContext));
     const order = first.map((hit, index) => ({ hit, score: scores[index]! })).sort((a, b) => b.score - a.score);
+    if (hits.length > MAX_RERANKED) warnings.push(`The evidence was rated with the first ${MAX_RERANKED} passages only.`);
     return { evidence: rateScore(order[0]!.score), hits: [...order.map(({ hit }) => hit), ...hits.slice(MAX_RERANKED)] };
   } catch (error) {
     warnings.push(`The evidence was not rated. ${(error as Error).message}`);

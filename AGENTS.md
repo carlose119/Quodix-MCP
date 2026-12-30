@@ -43,7 +43,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 - Block text must stay verbatim, because quotes are verified against it. Keep `normalizePunctuation: false` in LiteParse.
 - In `src/server.ts`, standard output belongs to the protocol: log with `console.error`.
 - A search never downloads a model. Only the sync does, because agents stop waiting after about a minute.
-- Rebuilding the index must never delete the history.
+- Rebuilding the index must never delete the history. A problem with the history must never stop a search.
 - When an index table changes, increase `INDEX_VERSION` in `src/store.ts`.
 - Models are pinned to a revision and a checksum. Update both together.
 - Any change to `src/verify.ts` needs a test with a quote that must be rejected. Accepting an altered quote is the worst possible bug.

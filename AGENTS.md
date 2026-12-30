@@ -4,7 +4,7 @@ Quodix MCP is a local RAG server that gives agents verifiable evidence and citat
 
 ## Current state
 
-The project is in Phase 0. The product has no code yet. Only `eval/` exists: the evaluation set with fictional documents.
+The project is in Phase 1 (MVP). The product has no code yet. Only `eval/` exists: the evaluation set with fictional documents.
 
 Available commands, from `eval/`:
 

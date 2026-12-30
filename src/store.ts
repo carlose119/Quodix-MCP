@@ -67,15 +67,25 @@ export interface ChunkFilter {
   type?: string;
 }
 
-/** A search result. The location depends on the format of the document. */
-export interface SearchHit {
+/** Depends on the format: PDF files have pages, DOCX files paragraphs, and the others lines. */
+export interface Location {
+  page?: number;
+  paragraphs?: [number, number];
+  lines?: [number, number];
+}
+
+export interface SearchHit extends Location {
   path: string;
   sha256: string;
   section: string[];
   text: string;
-  page?: number;
-  paragraphs?: [number, number];
-  lines?: [number, number];
+}
+
+export interface DocumentBlocks {
+  id: number;
+  path: string;
+  sha256: string;
+  blocks: { text: string; page: number | null; paragraph: number | null; firstLine: number | null }[];
 }
 
 const FILTER = `document_id IN (
@@ -211,6 +221,24 @@ export class Store {
         ...(row.firstLine !== null && { lines: [row.firstLine, row.lastLine!] as [number, number] }),
       }];
     });
+  }
+
+  /** Reads one document at a time, because the text of all of them may not fit in memory. */
+  *documentBlocks(path?: string): Generator<DocumentBlocks> {
+    const documents = this.db.prepare(
+      "SELECT id, path, sha256 FROM documents WHERE unreadable IS NULL AND (@path IS NULL OR path = @path) ORDER BY path",
+    ).all({ path: path ?? null }) as Omit<DocumentBlocks, "blocks">[];
+    const blocks = this.db.prepare(
+      "SELECT text, page, paragraph, first_line AS firstLine FROM blocks WHERE document_id = ? ORDER BY position");
+    for (const document of documents) {
+      yield { ...document, blocks: blocks.all(document.id) as DocumentBlocks["blocks"] };
+    }
+  }
+
+  sectionOf(documentId: number, block: number): string[] {
+    const section = this.db.prepare("SELECT section FROM chunks WHERE document_id = ? AND ? BETWEEN first_block AND last_block")
+      .pluck().get(documentId, block) as string | undefined;
+    return section ? JSON.parse(section) : [];
   }
 
   /** What the search could not see. Missing evidence is not proof that the information does not exist. */

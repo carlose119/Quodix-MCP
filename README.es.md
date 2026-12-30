@@ -4,7 +4,7 @@
 
 Evidencia verificable para agentes de IA, a partir de tus propios documentos.
 
-> **Estado:** desarrollo inicial. Indexa y busca documentos desde la línea de comandos. Los agentes todavía no pueden usarlo y no está publicado en npm.
+> **Estado:** desarrollo inicial. Indexa y busca documentos, y verifica citas, desde la línea de comandos. Los agentes todavía no pueden usarlo y no está publicado en npm.
 
 Quodix será un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en tu PC. Permitirá que agentes como Claude Code, Codex, Pi Agent o gentle-shell busquen en los contratos, manuales y especificaciones de un proyecto, y que comprueben que cada cita textual existe en el documento.
 
@@ -34,12 +34,15 @@ Después, desde la carpeta de tu proyecto:
 quodix init --dir ./docs   # crea quodix.config.json; repite --dir para más carpetas
 quodix sync                # indexa los documentos nuevos, modificados y borrados
 quodix search "plazo de preaviso"
+quodix verify "treinta (30) días"   # comprueba una cita palabra por palabra, sin IA
 ```
 
 - El primer `sync` descarga dos modelos (unos 725 MB) desde Hugging Face. Tus documentos nunca se envían.
 - `quodix search` muestra los fragmentos con su archivo, página, sección o línea. Puedes acotarla con `--folder` y `--type`.
 - Cada búsqueda estima su evidencia como `strong` (fuerte), `weak` (débil) o `none` (ninguna). Puede equivocarse: revisa los fragmentos.
 - La estimación agrega entre uno y tres segundos por búsqueda. Usa `rerank: false` para desactivarla y no descargar su modelo de 590 MB.
+- `quodix verify` solo tolera espacios, saltos de línea, cortes de palabra y estilos de comillas. Si cambia un número, una palabra, un signo o una mayúscula, la cita no se encuentra.
+- Una cita verificada existe en el documento, pero puede engañar fuera de contexto: «se renovará» también está dentro de «no se renovará». Lee el fragmento que se muestra.
 - `quodix sync` muestra los archivos que no puede leer, como escaneos, archivos dañados o protegidos con contraseña.
 - Para excluir archivos, crea `.quodixignore` en la carpeta del proyecto. Usa la sintaxis de `.gitignore`.
 - Las carpetas deben estar dentro del proyecto. Los enlaces simbólicos se omiten.

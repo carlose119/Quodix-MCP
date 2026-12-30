@@ -20,10 +20,11 @@ Actualiza la documentación en el mismo PR que el cambio que la afecta:
 
 | Si cambia | Actualiza |
 |---|---|
-| Instalación, comandos, configuración, tools MCP o el estado de una fase | `README.md` |
+| Instalación, comandos, configuración, tools MCP o el estado de una fase | `README.md` y `README.es.md` |
 | Estructura del código, comandos de desarrollo, convenciones o reglas | `AGENTS.md` |
 | Requisitos, alcance, stack o decisiones | `PRD.md` |
 
+- `README.md` está en inglés y `README.es.md` en español. Actualiza ambos en el mismo cambio, con el mismo contenido.
 - Documenta como disponible solo lo que ya funciona en el repositorio.
 - Ejecuta los comandos y ejemplos antes de documentarlos.
 - Elimina lo que deje de ser cierto. No uses estos archivos como registro de cambios.
@@ -43,6 +44,6 @@ El repositorio es público. No subas documentos reales, índices, historiales ni
 
 ## Convenciones
 
-- Documentación en español; código, identificadores y commits en inglés.
+- Documentación en español, salvo `README.md`; código, identificadores y commits en inglés.
 - Commits con formato Conventional Commits.
 - Trabaja en una rama y abre un PR hacia `main`.

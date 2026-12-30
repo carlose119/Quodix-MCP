@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { UserError, type Project } from "./project.ts";
+import { fileState, UserError, type FileState, type Project } from "./project.ts";
 import type { Location, Store } from "./store.ts";
 
 export interface QuoteMatch extends Location {
@@ -9,8 +6,8 @@ export interface QuoteMatch extends Location {
   sha256: string;
   /** "normalized" differs only in spaces, line breaks, word breaks, quotation marks or Unicode form. */
   status: "exact" | "normalized";
-  /** Whether the file is still the one that was indexed. "unknown" means that it could not be read. */
-  file: "current" | "changed" | "missing" | "unknown";
+  /** Whether the file is still the one that was indexed. */
+  file: FileState;
   section: string[];
   /** The complete blocks that contain the quote, so that its context can be checked. */
   passage: string;
@@ -82,15 +79,6 @@ export function findQuote(text: string, quote: string): { start: number; end: nu
   });
 }
 
-async function fileState(project: Project, path: string, sha256: string): Promise<QuoteMatch["file"]> {
-  try {
-    const current = createHash("sha256").update(await readFile(join(project.root, path))).digest("hex");
-    return current === sha256 ? "current" : "changed";
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unknown";
-  }
-}
-
 /** Looks for a quote in the text of the index. It uses no models. */
 export async function verifyQuote(project: Project, store: Store, quote: string, path?: string): Promise<VerifyResponse> {
   if (path !== undefined && !store.documents().some((document) => document.path === path)) {
@@ -124,7 +112,7 @@ export async function verifyQuote(project: Project, store: Store, quote: string,
       });
     }
   }
-  const states = new Map<string, QuoteMatch["file"]>();
+  const states = new Map<string, FileState>();
   for (const match of matches) {
     if (!states.has(match.path)) states.set(match.path, await fileState(project, match.path, match.sha256));
     match.file = states.get(match.path)!;

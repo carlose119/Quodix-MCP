@@ -38,8 +38,11 @@ export const RERANKER: Model = {
 
 export const modelsDir = (): string => join(dataDir(), "models");
 
+const missingFiles = (model: Model, folder: string) =>
+  Object.entries(model.files).filter(([file]) => !existsSync(join(folder, model.name, file)));
+
 export async function download(model: Model, folder = modelsDir()): Promise<void> {
-  const missing = Object.entries(model.files).filter(([file]) => !existsSync(join(folder, model.name, file)));
+  const missing = missingFiles(model, folder);
   if (missing.length) console.error(`Downloading the ${model.name} model (first use only)...`);
   for (const [file, sha256] of missing) {
     const target = join(folder, model.name, file);
@@ -84,11 +87,16 @@ export async function removeDamagedFiles(model: Model, folder = modelsDir()): Pr
   return damaged;
 }
 
-/** Loads a model once per process. A failed load can be tried again. */
+/**
+ * Loads a model once per process. A failed load can be tried again. It never downloads the model,
+ * because an agent would give up waiting: that is done by the sync.
+ */
 function lazy<T>(model: Model, load: () => Promise<T>): () => Promise<T> {
   let loading: Promise<T> | undefined;
   return () => (loading ??= (async () => {
-    await download(model);
+    if (missingFiles(model, modelsDir()).length) {
+      throw new UserError(`The ${model.name} model has not been downloaded yet. Run "quodix sync" to download it.`);
+    }
     env.allowRemoteModels = false;
     env.localModelPath = modelsDir();
     try {
@@ -135,6 +143,7 @@ export async function embedQuery(query: string): Promise<number[]> {
 
 /** Adds the missing vectors in small batches, so an interrupted run continues where it stopped. */
 export async function embedPending(store: Store): Promise<void> {
+  await download(EMBEDDER);
   for (let batch = store.chunksWithoutVector(8); batch.length; batch = store.chunksWithoutVector(8)) {
     const embed = await loadEmbedder();
     const vectors = await embed(batch.map((chunk) => `passage: ${withContext(chunk)}`));

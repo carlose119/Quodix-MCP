@@ -40,6 +40,8 @@ test("unreadable files report their reason", async () => {
     await assert.rejects(read(path), (error) => error instanceof UnreadableError && error.reason === reason, path);
   }
   await assert.rejects(parseDocument("a.docx", Buffer.from("not a zip")), { reason: "corrupt" });
+  await assert.rejects(parseDocument("a.pdf", Buffer.from("")), { reason: "corrupt" });
+  await assert.rejects(parseDocument("a.pdf", readFileSync(join(corpus, "legal/nebula/adenda-01.docx"))), { reason: "corrupt" });
   // Word stores protected files as an OLE container with this stream.
   const protectedDocx = Buffer.concat([Buffer.from("d0cf11e0a1b11ae1", "hex"), Buffer.from("EncryptedPackage", "utf16le")]);
   await assert.rejects(parseDocument("a.docx", protectedDocx), { reason: "encrypted" });

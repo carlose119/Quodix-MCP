@@ -22,13 +22,19 @@ export interface SearchResponse {
 const CANDIDATES = 50;
 const RRF_K = 60;
 
+/** Reranking more passages takes longer than the three seconds that a search may last. */
+const MAX_RERANKED = 6;
+
 /** Zero is the neutral point of the reranker: a probability of 50 %. */
 const STRONG_SCORE = 0;
 /** A probability below 1 %. */
 const NONE_SCORE = -5;
 
+export const rateScore = (score: number): Evidence =>
+  score >= STRONG_SCORE ? "strong" : score >= NONE_SCORE ? "weak" : "none";
+
 /** Conservative: Spanish text usually has more than three characters per token. */
-const estimateTokens = (text: string): number => Math.ceil(text.length / 3);
+export const estimateTokens = (text: string): number => Math.ceil(text.length / 3);
 
 /** Matches any term. Codes such as "E-4012" are kept together as a phrase. */
 function toFtsQuery(query: string): string {
@@ -41,11 +47,10 @@ async function findCandidates(store: Store, query: string, options: SearchOption
   const rankings = [ftsQuery ? store.matchText(ftsQuery, CANDIDATES, options) : []];
   // Without vectors, text search still works and the model is not needed.
   if (store.hasVectors()) {
-    try {
-      rankings.push(store.matchVector(await embedQuery(query), CANDIDATES, options));
-    } catch (error) {
-      warnings.push(`Only exact words were searched. ${(error as Error).message}`);
-    }
+    const vector = await embedQuery(query).catch((error: Error) => {
+      warnings.push(`Only exact words were searched. ${error.message}`);
+    });
+    if (vector) rankings.push(store.matchVector(vector, CANDIDATES, options));
   }
   // Reciprocal Rank Fusion
   const scores = new Map<number, number>();
@@ -58,13 +63,10 @@ async function findCandidates(store: Store, query: string, options: SearchOption
 async function rate(query: string, hits: SearchHit[], warnings: string[]): Promise<{ evidence: Evidence; hits: SearchHit[] }> {
   if (!hits.length) return { evidence: "none", hits };
   try {
-    const scores = await (await loadReranker())(query, hits.map(withContext));
-    const order = hits.map((hit, index) => ({ hit, score: scores[index]! })).sort((a, b) => b.score - a.score);
-    const best = order[0]!.score;
-    return {
-      evidence: best >= STRONG_SCORE ? "strong" : best >= NONE_SCORE ? "weak" : "none",
-      hits: order.map(({ hit }) => hit),
-    };
+    const first = hits.slice(0, MAX_RERANKED);
+    const scores = await (await loadReranker())(query, first.map(withContext));
+    const order = first.map((hit, index) => ({ hit, score: scores[index]! })).sort((a, b) => b.score - a.score);
+    return { evidence: rateScore(order[0]!.score), hits: [...order.map(({ hit }) => hit), ...hits.slice(MAX_RERANKED)] };
   } catch (error) {
     warnings.push(`The evidence was not rated. ${(error as Error).message}`);
     return { evidence: "unrated", hits };

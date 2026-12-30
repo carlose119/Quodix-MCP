@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { createProject } from "./helpers.ts";
+
+const CONTRACT = "# Contrato\n\n## 1. Objeto\n\nServicios de soporte.\n\n## 2. Rescisión\n\nEl preaviso es de treinta (30) días corridos.\n\n## 3. Pago\n\nA cuarenta días.";
+const config = (extra: object = {}) => JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], ...extra });
+
+async function connect(project: ReturnType<typeof createProject>, modern: boolean) {
+  const client = new Client({ name: modern ? "modern-agent" : "legacy-agent", version: "1" },
+    { versionNegotiation: { mode: modern ? { pin: "2026-07-28" } : "legacy" } });
+  await client.connect(new StdioClientTransport({
+    command: process.execPath, args: [...project.cliArgs, "serve", "--project", project.root], cwd: project.base, env: project.env, stderr: "ignore",
+  }));
+  let open = true;
+  const close = async () => {
+    if (open) await client.close();
+    open = false;
+  };
+  project.cleanups.push(close);
+  const call = async (name: string, args: object = {}) => {
+    const result = await client.callTool({ name, arguments: { ...args } });
+    const text = (result.content as { text: string }[])[0]!.text;
+    if (result.isError) return { error: text } as any;
+    assert.deepEqual(JSON.parse(text), result.structuredContent);
+    return result.structuredContent as any;
+  };
+  return { client, call, close };
+}
+
+for (const modern of [true, false]) {
+  test(`an agent can search, read, verify and see the history (${modern ? "2026-07-28" : "2025"} protocol)`, async (t) => {
+    const project = createProject(t, { "docs/contrato.md": CONTRACT, "docs/roto.pdf": "x" });
+    project.write("quodix.config.json", config());
+    const { client, call, close } = await connect(project, modern);
+    assert.equal(client.getProtocolEra(), modern ? "modern" : "legacy");
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((tool) => tool.name).sort(),
+      ["kb_get_source", "kb_history", "kb_list_documents", "kb_search", "kb_sync", "kb_verify_quote"]);
+    // The project is fixed when the server starts.
+    assert.ok(!JSON.stringify(tools).includes("project_id"));
+
+    // The server syncs when it starts. This waits for it.
+    const synced = await call("kb_sync");
+    assert.deepEqual([synced.status, synced.added ?? 0, synced.coverage], ["finished", synced.added,
+      { indexed: 1, pending: 0, unreadable: 1, partial: 0 }]);
+
+    const found = await call("kb_search", { query: "¿Con cuánto preaviso se rescinde?" });
+    const [first] = found.results;
+    assert.deepEqual([found.evidence, found.warnings], ["strong", []]);
+    assert.match(first.citation_id, /^c_[0-9a-f]{12}$/);
+    assert.deepEqual([first.path, first.location, first.quote, first.stale],
+      ["docs/contrato.md", { lines: [9, 9], section: "Contrato > 2. Rescisión" }, "El preaviso es de treinta (30) días corridos.", false]);
+
+    const source = await call("kb_get_source", { citation_id: first.citation_id, context: 1 });
+    assert.deepEqual([source.file, source.text], ["current", "2. Rescisión\n\nEl preaviso es de treinta (30) días corridos.\n\n3. Pago"]);
+
+    assert.equal((await call("kb_verify_quote", { quote: "preaviso es de treinta (30) días" })).status, "exact");
+    assert.equal((await call("kb_verify_quote", { quote: "preaviso es de sesenta (60) días" })).status, "not_found");
+
+    const { documents } = await call("kb_list_documents");
+    assert.deepEqual(documents, [{ path: "docs/contrato.md", status: "indexed" }, { path: "docs/roto.pdf", status: "unreadable", reason: "corrupt" }]);
+    assert.equal((await call("kb_list_documents", { status: "unreadable" })).total, 1);
+
+    const { entries } = await call("kb_history", { search: "PREAVISO" });
+    assert.deepEqual(entries.map((e: any) => [e.client, e.query, e.evidence, e.citations[0].citation_id]),
+      [[modern ? "modern-agent" : "legacy-agent", "¿Con cuánto preaviso se rescinde?", "strong", first.citation_id]]);
+    assert.equal((await call("kb_history", { from: "2999-01-01" })).entries.length, 0);
+
+    // Problems are explained to the agent instead of stopping the server.
+    assert.match((await call("kb_search", { query: "x", folder: "../" })).error, /Folder is outside the project/);
+    assert.match((await call("kb_get_source", { citation_id: "c_no" })).error, /Unknown citation: c_no/);
+
+    // The document changes after the citation was given.
+    project.write("docs/contrato.md", CONTRACT.replace("treinta (30)", "sesenta (60)"));
+    assert.equal((await call("kb_get_source", { citation_id: first.citation_id })).file, "changed");
+    assert.equal((await call("kb_search", { query: "preaviso" })).results[0].stale, true);
+    assert.equal((await call("kb_sync")).updated, 1);
+    const old = await call("kb_get_source", { citation_id: first.citation_id });
+    assert.deepEqual([old.file, old.text], ["changed", "El preaviso es de treinta (30) días corridos."]);
+    assert.match((await call("kb_search", { query: "preaviso" })).results[0].quote, /sesenta \(60\)/);
+
+    await close();
+    // Nothing is written inside the project.
+    assert.deepEqual(readdirSync(project.root).sort(), ["docs", "quodix.config.json"]);
+  });
+}
+
+test("two agents can use the same project at the same time", async (t) => {
+  const project = createProject(t, Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`docs/${i}.md`, `El plazo del anexo ${i} es de ${i + 10} días.`])));
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  const agents = await Promise.all([connect(project, true), connect(project, false)]);
+  for (const { status, error, coverage } of await Promise.all(agents.map(({ call }) => call("kb_sync")))) {
+    assert.deepEqual([status, error, coverage.indexed, coverage.pending], ["finished", undefined, 12, 0]);
+  }
+  await Promise.all(agents.map(({ call }) => call("kb_search", { query: "plazo del anexo 7" })));
+  assert.equal((await agents[0]!.call("kb_history")).entries.length, 2);
+});
+
+test("a sync requested during another one includes the files added in between", async (t) => {
+  const project = createProject(t, Object.fromEntries(
+    Array.from({ length: 60 }, (_, i) => [`docs/${i}.md`, `${"El plazo se cuenta en días hábiles. ".repeat(20)} Anexo ${i}.`])));
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  const { call } = await connect(project, true);
+  // The first sync has already scanned the folder, and is still preparing the semantic search.
+  while ((await call("kb_list_documents")).total < 60) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match((await call("kb_list_documents")).warnings.join(), /still being indexed/);
+  project.write("docs/nuevo.md", "Texto nuevo.");
+  while ((await call("kb_sync")).status === "running");
+  assert.equal((await call("kb_verify_quote", { quote: "Texto nuevo." })).status, "exact");
+});
+
+test("the history can be read, purged and turned off", async (t) => {
+  const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  const { run } = project;
+  assert.equal(run("history").stdout, "No searches found.\n");
+  const first = await connect(project, true);
+  await first.call("kb_sync");
+  await first.call("kb_search", { query: "preaviso" });
+  await first.call("kb_search", { query: "otra cosa" });
+  await first.close();
+
+  assert.match(run("history", "search", "preaviso").stdout,
+    /^\d{4}-\d\d-\d\d \d\d:\d\d UTC, modern-agent, \d+ ms, evidence unrated\npreaviso\n {2}c_[0-9a-f]{12} {2}docs\/a\.md, line 1\n\n$/);
+  // Rebuilding the index keeps the history.
+  run("sync", "--rebuild");
+  assert.equal(run("history").stdout.match(/modern-agent/g)?.length, 2);
+  rmSync(join(project.root, "docs", "a.md"));
+  assert.equal(run("sync").stderr, 'The history still quotes 1 of the removed files. Use "quodix history purge" to delete it.\n');
+
+  assert.equal(run("history", "purge").stderr, "Use either --before <YYYY-MM-DD> or --all\n");
+  assert.equal(run("history", "purge", "--before", "2026-13-45").stderr, "Not a date: 2026-13-45. Use YYYY-MM-DD\n");
+  for (const args of [["--before", "2000-01-01"], ["search", "preaviso", "--all"]]) {
+    assert.deepEqual(run("history", ...args), { status: 1, stdout: "", stderr: "--before and --all only work with purge\n" });
+  }
+  assert.equal(run("history", "purge", "--before", "2000-01-01").stdout, "0 searches deleted\n");
+  assert.equal(run("history", "purge", "--all").stdout, "2 searches deleted\n");
+  assert.equal(run("history").stdout, "No searches found.\n");
+  const files = readdirSync(join(project.dataDir, "projects"), { recursive: true }).map(String).filter((file) => /history\.db/.test(file));
+  for (const file of files) assert.doesNotMatch(readFileSync(join(project.dataDir, "projects", file), "latin1"), /preaviso/);
+
+  for (const file of files) rmSync(join(project.dataDir, "projects", file));
+  project.write("docs/a.md", "El preaviso es de treinta días.");
+  project.write("quodix.config.json", config({ retrieval: { rerank: false }, history: { enabled: false } }));
+  const second = await connect(project, true);
+  await second.call("kb_sync");
+  await second.call("kb_search", { query: "preaviso" });
+  assert.equal((await second.call("kb_history")).enabled, false);
+  assert.ok(files.every((file) => !existsSync(join(project.dataDir, "projects", file))));
+});
+
+test("the server stops with a clear error when the project is not valid", (t) => {
+  const { base, cliArgs, env } = createProject(t);
+  const { status, stdout, stderr } = spawnSync(process.execPath, [...cliArgs, "serve", "--project", base], { encoding: "utf8", env });
+  assert.deepEqual([status, stdout], [1, ""]);
+  assert.match(stderr, /^quodix\.config\.json not found in /);
+});

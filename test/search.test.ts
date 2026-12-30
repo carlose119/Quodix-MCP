@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { parse as parseYaml } from "yaml";
 import { download, EMBEDDER, embedPending, RERANKER } from "../src/models.ts";
 import { loadProject } from "../src/project.ts";
-import { search } from "../src/search.ts";
+import { rateScore, search } from "../src/search.ts";
 import { Store } from "../src/store.ts";
 import { sync } from "../src/sync.ts";
 import { corpus, createProject, modelCache, repo } from "./helpers.ts";
@@ -121,11 +121,11 @@ test("text search works while vectors are pending, and says so", async (t) => {
 });
 
 test("damaged models are removed and the search continues with exact words", (t) => {
-  const { dataHome, run } = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
+  const { dataDir, run } = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
   run("init", "--dir", "docs");
   run("sync");
   // Replaces the link to the shared models with damaged copies.
-  const models = join(dataHome, ...(process.platform === "darwin" ? ["Library", "Application Support"] : []), "quodix", "models");
+  const models = join(dataDir, "models");
   unlinkSync(models);
   for (const { name, files } of [EMBEDDER, RERANKER]) {
     for (const file of Object.keys(files)) {
@@ -140,6 +140,10 @@ test("damaged models are removed and the search continues with exact words", (t)
     stdout: "Evidence: unrated\n\ndocs/a.md, line 1\nEl preaviso es de treinta días.\n\n",
     stderr: `Only exact words were searched. ${damaged("multilingual-e5-small")}\nThe evidence was not rated. ${damaged("bge-reranker-v2-m3")}\n`,
   });
+  // A search never downloads a model, because an agent would give up waiting.
+  const missing = (name: string) => `The ${name} model has not been downloaded yet. Run "quodix sync" to download it.`;
+  assert.equal(run("search", "preaviso").stderr,
+    `Only exact words were searched. ${missing("multilingual-e5-small")}\nThe evidence was not rated. ${missing("bge-reranker-v2-m3")}\n`);
   assert.equal(existsSync(join(models, EMBEDDER.name, "onnx", "model_quantized.onnx")), false);
 });
 
@@ -193,4 +197,19 @@ test("a model file with a wrong checksum is discarded", async (t) => {
   await assert.rejects(download({ name: "fake", url, files: { "model.onnx": "0".repeat(64) } }, models),
     { message: "Could not download the fake model: the file does not match its expected checksum" });
   assert.deepEqual(readdirSync(join(models, "fake")), []);
+});
+
+test("scores are rated from the neutral point of the reranker", () => {
+  assert.deepEqual([3, 0, -0.01, -5, -5.01].map(rateScore), ["strong", "strong", "weak", "weak", "none"]);
+});
+
+test("a large top_k returns every passage but rates only the first ones", (t) => {
+  const { write, run } = createProject(t, {
+    "docs/a.md": Array.from({ length: 9 }, (_, i) => `# Cláusula ${i}\n\nEl preaviso número ${i} es de ${i} días.`).join("\n\n"),
+  });
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { top_k: 9 } }));
+  run("sync");
+  const { stdout } = run("search", "preaviso");
+  assert.match(stdout, /^Evidence: (strong|weak)/);
+  assert.equal(new Set(stdout.match(/preaviso número \d/g)).size, 9);
 });

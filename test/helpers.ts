@@ -24,7 +24,12 @@ export function denyAccess(path: string): () => void {
 /** A project folder and a separate user data folder, both deleted after the test. */
 export function createProject(t: TestContext, files: Record<string, string | Buffer> = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "quodix-test-")));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  /** Runs before the folder is deleted, to close what is using it. */
+  const cleanups: (() => Promise<void>)[] = [];
+  t.after(async () => {
+    for (const cleanup of cleanups) await cleanup();
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+  });
   const root = join(base, "project");
   const write = (path: string, content: string | Buffer) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -38,13 +43,11 @@ export function createProject(t: TestContext, files: Record<string, string | Buf
   mkdirSync(modelCache, { recursive: true });
   mkdirSync(dataDir, { recursive: true });
   symlinkSync(modelCache, join(dataDir, "models"), "junction");
+  const cliArgs = ["--import", import.meta.resolve("tsx"), join(repo, "src", "cli.ts")];
+  const env = { ...process.env, HOME: home, LOCALAPPDATA: home, XDG_DATA_HOME: home } as Record<string, string>;
   const run = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync(
-      process.execPath,
-      ["--import", import.meta.resolve("tsx"), join(repo, "src", "cli.ts"), ...args],
-      { cwd: root, encoding: "utf8", env: { ...process.env, HOME: home, LOCALAPPDATA: home, XDG_DATA_HOME: home } },
-    );
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...cliArgs, ...args], { cwd: root, encoding: "utf8", env });
     return { status, stdout, stderr };
   };
-  return { base, root, dataHome: home, write, run };
+  return { base, root, dataHome: home, dataDir, cliArgs, env, cleanups, write, run };
 }

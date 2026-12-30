@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -11,6 +12,7 @@ export interface Project {
   /** Absolute, resolved and inside the root. */
   knowledgeDirs: string[];
   retrieval: { topK: number; maxTokens: number; rerank: boolean };
+  history: { enabled: boolean; retentionDays: number };
 }
 
 /** An error the user can fix. The CLI prints its message without a stack trace. */
@@ -49,13 +51,15 @@ export function loadProject(directory: string): Project {
   } catch (error) {
     throw new UserError(`${CONFIG_FILE} is not valid JSON: ${(error as Error).message}`);
   }
-  const { project_name: name, knowledge_dirs: dirs, retrieval } = (config ?? {}) as Record<string, unknown>;
+  const { project_name: name, knowledge_dirs: dirs, retrieval, history } = (config ?? {}) as Record<string, unknown>;
   if (typeof name !== "string" || !name) throw new UserError(`${CONFIG_FILE}: "project_name" must be a non-empty string`);
   if (!Array.isArray(dirs) || !dirs.length || !dirs.every((d) => typeof d === "string")) {
     throw new UserError(`${CONFIG_FILE}: "knowledge_dirs" must be a non-empty list of folders`);
   }
   const { top_k: topK, max_tokens_per_response: maxTokens, rerank = true } = (retrieval ?? {}) as Record<string, unknown>;
   if (typeof rerank !== "boolean") throw new UserError(`${CONFIG_FILE}: "retrieval.rerank" must be true or false`);
+  const { enabled = true, retention_days: retentionDays } = (history ?? {}) as Record<string, unknown>;
+  if (typeof enabled !== "boolean") throw new UserError(`${CONFIG_FILE}: "history.enabled" must be true or false`);
   return {
     root,
     name,
@@ -66,6 +70,7 @@ export function loadProject(directory: string): Project {
       maxTokens: readInteger(maxTokens, "retrieval.max_tokens_per_response", 3000, 500, 100_000),
       rerank,
     },
+    history: { enabled, retentionDays: readInteger(retentionDays, "history.retention_days", 90, 1, 36_500) },
   };
 }
 
@@ -77,6 +82,18 @@ export function projectFolder(project: Project, folder: string): string {
 /** Relative to the project, with forward slashes. The file does not need to exist. */
 export function projectFile(project: Project, directory: string, file: string): string {
   return relative(project.root, resolve(directory, file)).replaceAll(sep, "/");
+}
+
+/** Whether a file is still the version with this hash. "unknown" means that it could not be read. */
+export type FileState = "current" | "changed" | "missing" | "unknown";
+
+export async function fileState(project: Project, path: string, sha256: string): Promise<FileState> {
+  try {
+    const current = createHash("sha256").update(await readFile(join(project.root, path))).digest("hex");
+    return current === sha256 ? "current" : "changed";
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unknown";
+  }
 }
 
 export function initProject(directory: string, dirs: string[]): string {

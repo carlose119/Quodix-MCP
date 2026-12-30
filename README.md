@@ -37,10 +37,8 @@ Quodix will not send your documents to any service. The passages your agent rece
 
 ## Documentation
 
-These documents are in Spanish:
-
-- [PRD.md](PRD.md): requirements, architecture and roadmap.
-- [eval/README.md](eval/README.md): fictional documents and questions used to measure quality.
+- [PRD.md](PRD.md): requirements, architecture and roadmap (in Spanish).
+- [eval/README.md](eval/README.md): fictional documents and questions used to measure quality (in Spanish).
 - [AGENTS.md](AGENTS.md): instructions for AI agents working in this repository.
 
 ## License

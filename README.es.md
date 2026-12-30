@@ -39,7 +39,7 @@ Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba 
 
 - [PRD.md](PRD.md): requisitos, arquitectura y roadmap.
 - [eval/README.md](eval/README.md): documentos ficticios y preguntas para medir la calidad.
-- [AGENTS.md](AGENTS.md): instrucciones para agentes de IA que trabajen en este repositorio.
+- [AGENTS.md](AGENTS.md): instrucciones para agentes de IA que trabajen en este repositorio (en inglés).
 
 ## Licencia
 

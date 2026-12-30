@@ -1,174 +1,246 @@
-# PRD: Quodix MCP — Servidor RAG Local-First para Agentes de IA
+# PRD: Quodix MCP — Evidencia verificable para agentes de IA
 
-**Nombre del proyecto:** Quodix MCP
+| | |
+|---|---|
+| **Versión** | 1.1 |
+| **Fecha** | 30 de diciembre de 2026 |
+| **Estado** | En definición (previo a la Fase 0) |
+| **Licencia** | Apache-2.0 |
+| **Repositorio** | https://github.com/carlose119/Quodix-MCP |
 
-**Versión:** 1.0 (Borrador)
-
-**Fecha:** 30 de diciembre de 2026
-
-**Estado:** En definición
-
-## 1. Resumen Ejecutivo
+## 1. Resumen ejecutivo
 
 ### Problema
 
-Los agentes de IA modernos orientados a terminal y desarrollo (Claude Code, Codex, Pi Agent, gentle-shell, entre otros) son altamente capaces razonando sobre código, pero carecen de acceso estructurado, confiable y persistente a documentación externa no-código (contratos, manuales técnicos, especificaciones en PDF, normativas o políticas internas). Pegar documentos manualmente satura la ventana de contexto, incrementa costos de tokens y genera alucinaciones cuando el agente intenta responder sin fuentes verificables.
+Los agentes de IA (Claude Code, Codex, Pi Agent, gentle-shell, Claude Desktop y otros) razonan bien, pero no tienen un acceso confiable a la documentación de un proyecto: contratos, manuales, especificaciones o normativas. Pegar documentos a mano satura la ventana de contexto y cuesta tokens. Además, cuando el agente cita, el usuario no tiene una forma rápida de saber si la cita es real.
 
 ### Solución
 
-Desarrollar **Quodix MCP**, un componente modular de **RAG (Retrieval-Augmented Generation)** instalable de forma **global o local por proyecto** en la máquina del usuario, expuesto de forma estándar mediante **MCP (Model Context Protocol)**. El usuario apunta el componente a un directorio configurable dentro de su proyecto, deposita allí sus archivos y cualquier agente compatible puede consultar esa base de conocimiento obteniendo respuestas fundamentadas, citas exactas y un historial auditable de consultas.
+**Quodix MCP** es un componente RAG open source que se instala en la PC del usuario, de forma global o por proyecto, y se expone mediante **MCP (Model Context Protocol)**. El usuario configura una o varias carpetas con sus archivos. El agente busca allí evidencia, recibe citas exactas y puede comprobar que cada cita existe literalmente en el documento.
 
-### Propuesta de Valor
+### Propuesta de valor
 
-* **Agnóstico al agente:** Una sola configuración sirve para Claude Code, Codex, Pi Agent, gentle-shell o cualquier cliente MCP.
+- **Citas comprobables:** Quodix verifica sin IA que un texto citado existe en la fuente e indica dónde.
+- **Local por defecto:** documentos, índice, historial y embeddings permanecen en la PC del usuario.
+- **Agnóstico al agente:** funciona con clientes compatibles con MCP.
+- **Foco en español:** la calidad se mide con documentos y preguntas en español, además de inglés técnico.
 
-* **Privacidad y control local:** Los documentos y los índices viven en la PC del usuario, con soporte para modelos de embeddings locales o remotos.
+### Qué garantiza y qué no
 
-* **Veracidad comprobable:** Cada respuesta entregada al agente incluye trazabilidad exacta (archivo, página, sección y fragmento literal).
+| Quodix garantiza | Quodix no puede garantizar |
+|---|---|
+| Que una cita verificada existe en el texto extraído del documento | Que el agente interprete bien esa cita |
+| Que informa el archivo, su versión y la ubicación de la evidencia | Que el agente use las tools o muestre las citas |
+| Que avisa cuando no encuentra evidencia suficiente o hay archivos ilegibles | Que la información no exista en los documentos |
 
-## 2. Objetivos y Métricas de Éxito (KPIs)
+La respuesta final la redacta el agente, no Quodix. Quodix no ofrece asesoramiento legal.
 
-| Objetivo | Métrica clave | Meta (MVP) | 
-| ----- | ----- | ----- | 
-| **Fricción mínima de adopción** | Tiempo desde instalación hasta la primera consulta exitosa vía agente | Menor a 5 minutos | 
-| **Precisión y veracidad** | Tasa de respuestas respaldadas por citas verificables en el documento origen | Mayor al 95% | 
-| **Rendimiento local** | Latencia de recuperación (búsqueda + reranking) en bases de hasta 500 documentos | Menor a 800 ms (p95) | 
-| **Compatibilidad multi-agente** | Agentes CLI/IDE integrados sin adaptadores propietarios | Mínimo 3 clientes MCP validados | 
-| **Eficiencia de indexación** | Re-indexación incremental al modificar un archivo existente | Menor a 3 segundos por archivo promedio | 
+### Alternativas existentes
 
-## 3. Usuarios Objetivo y Casos de Uso
+Comparación basada en la documentación pública de cada proyecto, sin pruebas propias todavía:
 
-* **Desarrolladores e Ingenieros de Software:** Consultan manuales de APIs legacy, RFCs, arquitectura en PDF o requerimientos de clientes directamente desde Claude Code o Codex sin salir de la terminal.
+| Proyecto | Capacidades publicadas |
+|---|---|
+| [mcp-local-rag](https://github.com/shinpr/mcp-local-rag) | PDF, DOCX, MD y TXT; búsqueda semántica y por palabras; páginas y líneas; MCP y CLI |
+| [pdfctx](https://github.com/StanislavV01/pdfctx) | Página y coordenadas por bloque; tools de navegación y citas; registro de lecturas |
+| [qmd](https://github.com/tobi/qmd) | Búsqueda híbrida local con reranking; MCP y CLI |
 
-* **Consultores Técnicos, Legales y de Operaciones:** Analizan contratos, SLAs, licitaciones o normativas internas utilizando agentes de terminal (como Pi Agent o gentle-shell) exigiendo citas textuales exactas para auditoría.
+La Fase 0 los compara con Quodix usando los mismos documentos. Si alguno ya cubre la necesidad, se evaluará contribuir o extenderlo antes de construir el MVP.
 
-* **Equipos Multiproyecto:** Mantienen bases de conocimiento aisladas por repositorio o cliente, evitando que el contexto del Proyecto A contamine las respuestas del Proyecto B.
+## 2. Usuarios y casos de uso
 
-## 4. Arquitectura de Instalación e Integración
+Hay dos perfiles principales. Ambos tienen el mismo peso en la evaluación de calidad.
 
-### Modos de Instalación
+### Consultores y profesionales legales
 
-1. **Instalación Global:** Un único binario o paquete (`npm i -g quodix`, `pipx install quodix` o binario nativo) disponible en todo el sistema. Permite gestionar múltiples proyectos desde un registro central o detectar automáticamente el proyecto activo según el directorio de trabajo actual (`cwd`).
+- «¿Cuál es el plazo de preaviso para rescindir y en qué cláusula figura?»
+- «¿Qué penalidades hay por incumplir el SLA?»
+- «Verificá que estas citas del informe sean textuales.»
 
-2. **Instalación Local (por proyecto):** Dependencia o binario aislado dentro de la carpeta del proyecto (ej. `.quodix/`), ideal para compartir la configuración (sin necesariamente subir los índices pesados a Git) mediante un archivo de configuración versionable.
+Necesitan texto literal, página, sección, versión del documento y separación estricta entre clientes.
 
-### Integración vía MCP (Model Context Protocol)
+### Desarrolladores de software
 
-Quodix operará como un **servidor MCP** con soporte para transporte `stdio` (estándar para agentes locales como Claude Code, Codex y clientes CLI) y opcionalmente `SSE / Streamable HTTP` para entornos compartidos o demonios en segundo plano.
+- «¿Qué significa el error `E-4012` según el manual del proveedor?»
+- «¿Qué campos exige la API legacy para crear una orden?»
+- «¿Este código cumple el requisito RF-12 de la especificación?»
 
-#### Herramientas (Tools) MCP Expuestas al Agente
+Necesitan encontrar identificadores exactos, conservar tablas y bloques de código, y consultar todo sin salir del agente.
 
-| Herramienta MCP | Propósito | Parámetros principales | 
-| ----- | ----- | ----- | 
-| `kb_search` | Realiza búsqueda híbrida en la base de conocimiento y devuelve fragmentos con citas exactas. | `query`, `top_k`, `filters` (tipo, carpeta, etiquetas), `project_id` | 
-| `kb_get_source` | Recupera contexto ampliado (párrafos adyacentes o página completa) a partir de una cita. | `document_id`, `page_number`, `chunk_id` | 
-| `kb_list_documents` | Lista los documentos indexados, su estado, fecha de actualización y metadatos. | `project_id`, `folder`, `status` | 
-| `kb_history` | Consulta el historial de preguntas previas, respuestas/fragmentos devueltos y agente solicitante. | `limit`, `search_term`, `date_range` | 
-| `kb_reindex` | Fuerza la sincronización e indexación incremental del directorio configurado. | `project_id`, `force_full` | 
+## 3. Objetivos y métricas
 
-## 5. Requisitos Funcionales
+Las metas son hipótesis hasta medirlas en la Fase 0. El equipo de referencia se documentará junto con los resultados.
 
-### 5.1 Gestión de Fuentes y Directorio Configurable (P0)
+| Objetivo | Métrica | Meta del MVP |
+|---|---|---|
+| Recuperación | Preguntas con la evidencia correcta entre los 6 primeros resultados (recall@6) | ≥ 90 % |
+| Integridad de citas | Citas alteradas que `kb_verify_quote` acepta como válidas | 0 en el conjunto de pruebas |
+| Ubicación de citas | Citas de PDF con la página correcta | ≥ 99 % |
+| Abstención | Preguntas sin respuesta clasificadas como `none` o `weak` | ≥ 85 % |
+| Latencia | Búsqueda p95 con 500 documentos y el modelo cargado, sin reranking | < 800 ms |
+| Adopción | Tiempo desde la instalación hasta la primera consulta, sin contar la descarga del modelo | < 5 min |
+| Compatibilidad | Agentes de nivel 1 probados de punta a punta (sección 6.4) | 5 de 5 |
+| Reindexación | Actualizar un archivo modificado de hasta 50 páginas con texto nativo | < 10 s |
 
-* **Directorio configurable por proyecto:** El usuario define una o varias rutas (ej. `./docs/knowledge`, `./contratos`) mediante un archivo de configuración (`quodix.config.json` o `quodix.yaml`) o comando CLI.
+Los resultados de recuperación y abstención se informan por separado para el perfil legal y el técnico, para que el promedio no oculte un mal resultado en uno de ellos.
 
-* **Formatos soportados en MVP:** PDF (texto nativo), Markdown (`.md`), Texto plano (`.txt`), Word (`.docx`).
+## 4. Alcance
 
-* **Formatos en Fase 2:** Hojas de cálculo (`.xlsx`, `.csv`), presentaciones (`.pptx`), HTML y soporte OCR para PDFs escaneados.
+### Incluido en el MVP
 
-* **Detección automática de cambios (File Watcher) e indexación incremental:** Uso de hashes SHA-256 por archivo para indexar únicamente archivos nuevos o modificados y eliminar del índice los archivos borrados, sin reprocesar todo el directorio.
+- PDF con texto nativo, DOCX, Markdown y TXT.
+- Búsqueda híbrida, citas, verificación, historial y aislamiento por proyecto.
+- CLI y servidor MCP por `stdio`.
+- Windows, macOS y Linux.
 
-* **Reglas de exclusión:** Soporte para un archivo `.quodixignore` (sintaxis tipo `.gitignore`) para omitir borradores, archivos temporales o carpetas sensibles.
+### Fuera del MVP
 
-### 5.2 Motor RAG y Control de Veracidad (P0)
+- Generar respuestas con un LLM propio.
+- Indexar código fuente.
+- Dashboard web, servidor compartido, usuarios y permisos.
+- Embeddings en la nube.
+- OCR y extracción avanzada de tablas.
 
-* **Chunking consciente de estructura:** División de documentos respetando encabezados, párrafos, cláusulas legales y tablas (evitando cortes abruptos a mitad de una cláusula o tabla).
+## 5. Requisitos funcionales
 
-* **Búsqueda Híbrida:** Combinación de búsqueda semántica (vectores) + búsqueda léxica exacta (BM25 / FTS5). Fundamental para contratos y manuales donde importan códigos de error, números de cláusula o nombres propios exactos.
+Prioridades: **P0** es MVP, **P1** es Fase 2 y **P2** es Fase 3.
 
-* **Reranking opcional:** Reordenamiento de los top-N resultados para maximizar la precisión del contexto entregado al agente.
+### 5.1 Fuentes e indexación
 
-* **Umbral de confianza y política anti-alucinación:** Si ningún fragmento supera el umbral mínimo de relevancia, el servidor MCP devuelve explícitamente un estado `NO_RELEVANT_CONTEXT_FOUND` con instrucción estructurada para que el agente indique al usuario que la información no consta en los documentos.
+| ID | Prioridad | Requisito |
+|---|---|---|
+| RF-01 | P0 | Configurar una o varias carpetas por proyecto. |
+| RF-02 | P0 | Indexar PDF con texto nativo, DOCX, MD y TXT. |
+| RF-03 | P0 | Detectar por SHA-256 archivos nuevos, modificados y borrados, y procesar solo los cambios. |
+| RF-04 | P0 | Sincronizar al arrancar el servidor y a pedido, sin bloquear las búsquedas sobre lo ya indexado. |
+| RF-05 | P0 | Excluir archivos con `.quodixignore`, usando sintaxis de `.gitignore`. |
+| RF-06 | P0 | Registrar archivos corruptos, protegidos o sin texto y continuar con el resto. |
+| RF-07 | P0 | Dividir por encabezados, cláusulas, párrafos y bloques de código, conservando la posición de origen. |
+| RF-08 | P1 | Vigilar las carpetas y sincronizar los cambios automáticamente. |
+| RF-09 | P2 | Soportar OCR, tablas complejas, XLSX, CSV, PPTX y HTML. |
 
-### 5.3 Citas Exactas y Trazabilidad (P0)
+### 5.2 Búsqueda y evidencia
 
-Cada fragmento retornado al agente debe incluir un objeto de citación estructurado:
+| ID | Prioridad | Requisito |
+|---|---|---|
+| RF-10 | P0 | Combinar búsqueda léxica (FTS5) y semántica mediante Reciprocal Rank Fusion. |
+| RF-11 | P0 | Encontrar identificadores exactos, como `E-4012`, `RF-12` o «cláusula 8.3». |
+| RF-12 | P0 | Clasificar la evidencia como `strong`, `weak` o `none`, con umbrales calibrados para cada modelo. |
+| RF-13 | P0 | Informar en cada búsqueda si hay archivos ilegibles o pendientes que podrían afectar el resultado. |
+| RF-14 | P0 | Respetar un límite configurable de tokens por respuesta, sin cortar citas. |
+| RF-15 | P0 | Filtrar por carpeta y tipo de archivo. |
+| RF-16 | P1 | Reordenar los resultados con un modelo local opcional. |
+| RF-17 | P1 | Filtrar por metadatos, como `cliente`, `vigente` o `versión`. |
 
-* Ruta relativa y nombre del archivo (`contratos/acuerdo_nivel_servicio.pdf`).
+`none` significa «no se encontró evidencia en los archivos indexados», nunca «el dato no existe».
 
-* Número de página exacto (para PDFs) y/o encabezado de sección más cercano (ej. `Sección 4.2 - Penalizaciones`).
+### 5.3 Citas y verificación
 
-* Rango de líneas o posición del fragmento.
+| ID | Prioridad | Requisito |
+|---|---|---|
+| RF-20 | P0 | Incluir en cada resultado el ID de cita, la ruta relativa, el texto literal, la ubicación y el hash del archivo. |
+| RF-21 | P0 | Verificar una cita contra el texto extraído y devolver `exact`, `normalized` o `not_found`, con todas sus ubicaciones. |
+| RF-22 | P0 | Avisar cuando el archivo cambió o se borró después de emitir la cita. |
+| RF-23 | P1 | Abrir el PDF en la página de la cita con el texto resaltado. |
+| RF-24 | P2 | Comparar versiones de un documento y mostrar los cambios por cláusula. |
+| RF-25 | P2 | Declarar vigencia y jerarquía, por ejemplo, qué adenda reemplaza una cláusula. |
 
-* Extracto textual literal (*verbatim quote*) utilizado como evidencia.
+La ubicación depende del formato:
 
-* Puntaje de relevancia y hash de versión del archivo al momento de la consulta.
+| Formato | Ubicación |
+|---|---|
+| PDF | Página física, sección si se detecta y coordenadas |
+| DOCX | Sección y número de párrafo; el formato no guarda páginas fiables |
+| MD y TXT | Encabezado, si existe, y rango de líneas |
 
-### 5.4 Historial de Consultas y Auditoría (P0)
+`normalized` solo tolera diferencias de espacios, saltos de línea, guiones de corte de palabra, comillas tipográficas y forma Unicode. Nunca ignora cambios de palabras, números, signos o negaciones.
 
-* **Persistencia local:** Base de datos ligera (SQLite) que registra cada consulta realizada por los agentes: timestamp, proyecto, cliente/agente (si lo reporta), pregunta original, filtros aplicados, fragmentos/citas devueltos y latencia.
+### 5.4 Historial
 
-* **Acceso al historial:** Consultable mediante CLI (`quodix history`, `quodix history search "cláusula"`), mediante la tool MCP `kb_history`, o exportable a JSON/Markdown/CSV para auditorías o reportes.
+| ID | Prioridad | Requisito |
+|---|---|---|
+| RF-30 | P0 | Guardar fecha, cliente informado, consulta recibida, filtros, citas devueltas, nivel de evidencia y latencia. |
+| RF-31 | P0 | Buscar en el historial desde la CLI y MCP, siempre dentro del proyecto activo. |
+| RF-32 | P0 | Desactivar el historial, definir su retención y purgarlo. |
+| RF-33 | P1 | Exportar a JSON, CSV y Markdown un informe con consultas y evidencia. |
 
-* **Retención y limpieza:** Comandos para purgar historial por fecha o proyecto.
+El servidor solo ve la consulta que envía el agente, que puede diferir de la pregunta del usuario. Tampoco ve la respuesta final. La documentación y los informes deben aclararlo.
 
-### 5.5 Funcionalidades Adicionales de Alto Valor para Usuarios (P1 - P2)
+### 5.5 Instalación y diagnóstico
 
-* **Aislamiento de proyectos (Workspaces):** Perfiles independientes por proyecto para evitar fugas de información entre clientes.
+| ID | Prioridad | Requisito |
+|---|---|---|
+| RF-40 | P0 | Instalar globalmente o como dependencia del proyecto. |
+| RF-41 | P0 | Vincular los agentes de nivel 1 con `quodix link`, mostrando el cambio antes de aplicarlo y guardando un respaldo. |
+| RF-42 | P0 | Probar búsquedas sin usar un LLM. |
+| RF-43 | P0 | Diagnosticar modelo, índice, permisos, archivos ilegibles y vínculo con el agente. |
+| RF-44 | P0 | Medir la calidad con preguntas y evidencia esperada definidas por el usuario. |
+| RF-45 | P0 | Mostrar con `quodix link --print` la configuración MCP para vincular a mano cualquier otro cliente. |
+| RF-46 | P1 | Vincular los agentes de nivel 2 con `quodix link`. |
 
-* **Proveedores de Embeddings Flexibles (Local-First):**
+## 6. Interfaz
 
-  * *Modo 100% offline/privado:* Modelos locales vía Ollama, llama.cpp o ONNX Runtime (cero envío de documentos a la nube).
+### 6.1 Tools MCP
 
-  * *Modo híbrido/nube:* Soporte opcional por API key (OpenAI, Gemini, Voyage, Cohere) si el usuario prioriza velocidad en hardware limitado.
+| Tool | Propósito | Parámetros |
+|---|---|---|
+| `kb_search` | Buscar evidencia | `query`, `top_k?`, `filters?` |
+| `kb_get_source` | Ampliar el contexto de una cita | `citation_id`, `context?` |
+| `kb_verify_quote` | Comprobar una cita textual | `quote`, `document_id?` |
+| `kb_list_documents` | Listar documentos y su estado | `folder?`, `status?` |
+| `kb_history` | Consultar búsquedas anteriores | `search?`, `from?`, `to?`, `limit?` |
+| `kb_sync` | Sincronizar los cambios | Ninguno |
 
-* **Inspector de Recuperación (CLI / TUI / Mini Web UI local):** Comando `quodix test "¿Cuál es el plazo de preaviso?"` para que el usuario vea exactamente qué chunks y citas vería el agente, permitiendo depurar problemas de chunking sin gastar tokens del LLM.
+- Ninguna tool recibe el proyecto como parámetro: queda fijado al arrancar el servidor.
+- Reconstruir el índice o purgar datos solo es posible desde la CLI.
+- Las tools devuelven datos estructurados y una versión en texto para clientes que no los muestren.
+- Las descripciones piden al agente citar las fuentes, verificar las citas textuales y comunicar la falta de evidencia.
 
-* **Extracción inteligente de tablas y OCR:** Especialmente útil para contratos escaneados y manuales técnicos con tablas de especificaciones.
+Ejemplo de respuesta de `kb_search`:
 
-* **Etiquetado y metadatos personalizables:** Permitir filtrar búsquedas por metadatos (ej. `tipo: contrato`, `año: 2026`, `vigente: true`) inferidos de subcarpetas o de un archivo de metadatos.
+```json
+{
+  "evidence": "strong",
+  "results": [
+    {
+      "citation_id": "c_7f3a91",
+      "document_id": "d_21bc",
+      "path": "contratos/acuerdo_nivel_servicio.pdf",
+      "location": { "page": 12, "section": "8.3 Rescisión" },
+      "quote": "Cualquiera de las partes podrá rescindir el contrato con un preaviso de treinta (30) días.",
+      "file_sha256": "9b1c…",
+      "stale": false
+    }
+  ],
+  "coverage": { "indexed": 48, "pending": 0, "unreadable": 2 }
+}
+```
 
-* **Auto-configurador de agentes (`setup`):** Comando interactivo `quodix link claude-code` o `quodix link codex` que detecta el archivo de configuración del agente e inyecta el bloque MCP automáticamente sin edición manual de JSON.
+### 6.2 CLI
 
-* **Control de presupuesto de tokens:** Límite configurable de tokens máximos devueltos por consulta MCP para no saturar la ventana de contexto del agente.
+| Comando | Función |
+|---|---|
+| `quodix init --dir ./documentos` | Crear la configuración |
+| `quodix link <agente>` | Vincular un agente, por ejemplo `gentle-shell` |
+| `quodix link --print` | Mostrar la configuración para vincular a mano |
+| `quodix sync [--rebuild]` | Sincronizar o reconstruir el índice |
+| `quodix search "plazo de preaviso"` | Ver la evidencia que recibiría el agente |
+| `quodix verify "texto citado"` | Verificar una cita |
+| `quodix history [search \| purge]` | Consultar o purgar el historial |
+| `quodix eval preguntas.yaml` | Medir la calidad |
+| `quodix doctor` | Diagnosticar problemas |
+| `quodix serve` | Iniciar el servidor MCP |
 
-## 6. Requisitos No Funcionales
+### 6.3 Configuración
 
-* **Privacidad y Seguridad:** Por defecto, ningún contenido de archivos ni historial sale de la máquina del usuario. Las credenciales de proveedores externos (si se usan) deben almacenarse en variables de entorno o keychain del sistema operativo, nunca en texto plano dentro del repositorio.
-
-* **Portabilidad:** Compatible con macOS (Apple Silicon e Intel), Linux y Windows (incluyendo WSL2).
-
-* **Almacenamiento embebido (Zero-Infra):** No requerir Docker ni servidores externos para funcionar. Uso de almacenamiento embebido (ej. SQLite con `sqlite-vec` + `FTS5`, o LanceDB) en un único directorio local.
-
-* **Resiliencia:** Si un archivo PDF está corrupto o protegido con contraseña, el indexador debe registrarlo como advertencia y continuar procesando el resto del directorio sin detener el servicio.
-
-## 7. Experiencia de Usuario y Configuración (DX)
-
-### Flujo de Inicio Rápido (CLI)
-
-1. **Inicializar en un proyecto:** `quodix init --dir ./documentacion`
-
-2. **Vincular con el agente:** `quodix link claude-code` (o copiar el bloque MCP estándar para Codex, Pi Agent, gentle-shell).
-
-3. **Indexar y vigilar:** `quodix sync` (o automático al arrancar el servidor MCP).
-
-4. **Consultar desde el agente:** El usuario pregunta normalmente en su agente; el agente invoca `kb_search` y responde citando exactamente documento y página.
-
-### Ejemplo de Archivo de Configuración (`quodix.config.json`)
+`quodix.config.json` se puede versionar en Git. No contiene credenciales ni texto de los documentos.
 
 ```json
 {
   "project_name": "proyecto-cliente-alpha",
   "knowledge_dirs": ["./docs/manuales", "./legal/contratos"],
-  "ignore_patterns": ["**/borradores/**", "*.tmp"],
-  "embeddings": {
-    "provider": "local-onnx",
-    "model": "bge-m3-quantized"
-  },
   "retrieval": {
-    "mode": "hybrid",
     "top_k": 6,
-    "min_score": 0.45,
     "max_tokens_per_response": 3000
   },
   "history": {
@@ -178,19 +250,159 @@ Cada fragmento retornado al agente debe incluir un objeto de citación estructur
 }
 ```
 
-## 8. Roadmap Propuesto
+### 6.4 Agentes compatibles
 
-| Fase | Alcance principal | Entregable clave | 
-| ----- | ----- | ----- | 
-| **Fase 1: MVP** | CLI + Servidor MCP (`stdio`), instalación global/local, ingesta de PDF/MD/TXT/DOCX, búsqueda híbrida local (SQLite + FTS5 + vectores), citas exactas (archivo + página + texto), historial en SQLite. | Componente funcional operable con Claude Code y cualquier cliente MCP. | 
-| **Fase 2: V1.1 (Usabilidad)** | File watcher en segundo plano, comando `link` automático para agentes populares, CLI `test/inspect`, filtros por subcarpeta/metadatos, exportación de historial. | Experiencia plug-and-play y depuración sencilla. | 
-| **Fase 3: V2.0 (Documentos Complejos)** | OCR local para PDFs escaneados, parser avanzado de tablas, soporte `.xlsx`/`.pptx`, reranker local, mini dashboard web local para explorar documentos e historial. | Cobertura empresarial para contratos complejos y manuales técnicos densos. | 
+| Nivel | Agentes | Compromiso |
+|---|---|---|
+| 1 | Claude Code, Codex, Pi Agent, gentle-shell y Claude Desktop | `quodix link` y pruebas de punta a punta en el MVP |
+| 2 | OpenCode, Gemini CLI, Cursor y GitHub Copilot en VS Code | Guía de configuración manual en el MVP; `quodix link` en la Fase 2 |
+| 3 | Cualquier otro cliente MCP con `stdio` | Configuración genérica, sin pruebas específicas |
 
-## 9. Riesgos y Mitigaciones
+- Claude Desktop está en el nivel 1 porque permite usar Quodix sin terminal, algo importante para consultores y profesionales legales.
+- gentle-shell usa el soporte MCP de Pi, pero puede tener su propia carpeta de configuración. Por eso se vincula y se prueba por separado.
+- Pi y gentle-shell leen la configuración MCP del proyecto solo si el usuario marcó el proyecto como confiable. `quodix link` debe avisarlo.
+- Un agente sube de nivel cuando cumple el compromiso correspondiente, no antes.
 
-| Riesgo | Impacto | Mitigación | 
-| ----- | ----- | ----- | 
-| **PDFs mal estructurados o escaneados** | Alto: pérdida de precisión en citas y texto incompleto. | Reportar archivos sin capa de texto al indexar e incorporar fallback de OCR opcional. | 
-| **Diferencias de implementación MCP entre agentes** | Medio: fallos al invocar herramientas o formatear citas. | Apegarse estrictamente a la especificación oficial de MCP y mantener pruebas de integración con al menos 3 clientes CLI. | 
-| **Consumo alto de RAM/CPU con embeddings locales** | Medio: lentitud en equipos modestos durante la indexación inicial. | Usar modelos cuantizados ligeros por defecto, procesamiento por lotes con límite de hilos y opción de proveedor remoto. | 
-| **El agente ignora las citas o parafrasea mal** | Alto: pérdida de confianza del usuario. | Devolver citas estructuradas + instrucciones claras en la descripción de la tool MCP exigiendo al agente incluir las referencias textuales. | 
+## 7. Arquitectura
+
+```mermaid
+flowchart LR
+  A[Agente] -->|stdio| M[Servidor MCP]
+  C[CLI] --> K
+  M --> K
+  subgraph K[Core]
+    I[Ingesta]
+    S[Búsqueda híbrida]
+    V[Verificador de citas]
+    E[Embeddings locales]
+  end
+  D[(Documentos: solo lectura)] --> I
+  I --> E
+  S --> E
+  I --> DB[(SQLite: índice e historial)]
+  S --> DB
+  V --> DB
+```
+
+### 7.1 Principios
+
+- MCP y CLI usan el mismo core; no duplican lógica.
+- Los documentos del usuario nunca se modifican.
+- El verificador es determinista y no usa modelos.
+- Cada proyecto tiene su propia base de datos.
+- El índice se puede reconstruir desde los documentos; el historial no, por lo que reconstruir el índice no debe borrarlo.
+
+### 7.2 Stack
+
+| Pieza | Elección | Motivo |
+|---|---|---|
+| Lenguaje | TypeScript sobre Node.js LTS | Un solo lenguaje y distribución sencilla por npm |
+| Protocolo | SDK oficial de MCP para TypeScript | Mantenido por el proyecto MCP |
+| PDF | LiteParse | Apache-2.0, coordenadas por texto y camino hacia OCR |
+| DOCX | mammoth | No requiere LibreOffice |
+| Almacenamiento | SQLite, FTS5 y `sqlite-vec` | Embebido, sin servicios externos |
+| Embeddings | `multilingual-e5-small` en ONNX, como candidato | Multilingüe, MIT y unos 118 millones de parámetros |
+
+LiteParse y el modelo de embeddings se confirman en la Fase 0. `sqlite-vec` todavía es anterior a la versión 1.0, por lo que su acceso queda aislado en un módulo. La alternativa es LanceDB.
+
+### 7.3 Compatibilidad con MCP
+
+La revisión `2026-07-28` de MCP eliminó el handshake `initialize` y dejó obsoletas funciones como Roots y Sampling. Quodix debe:
+
+- probarse con la revisión actual y con clientes que todavía usen la `2025-11-25`;
+- no depender de Roots, Sampling ni sesiones del protocolo;
+- usar `stdio` en el MVP. Si luego se necesita HTTP, se usará Streamable HTTP, no el transporte HTTP+SSE obsoleto.
+
+### 7.4 Instalación y ubicación de datos
+
+- **Global:** `npm i -g quodix`; una instalación sirve para todos los proyectos.
+- **Local:** `npm i -D quodix`; fija la versión para el equipo.
+
+En ambos casos, el índice, el historial y el modelo se guardan en la carpeta de datos del usuario del sistema operativo, fuera del repositorio. Así se evita publicar por accidente el texto de documentos privados.
+
+`quodix link` registra la ruta del proyecto de forma explícita cuando el cliente no garantiza el directorio de trabajo.
+
+## 8. Requisitos no funcionales
+
+### Seguridad y privacidad
+
+- **Sin envíos por parte de Quodix:** no transmite documentos, consultas ni telemetría. La única conexión necesaria descarga el modelo en el primer uso, con verificación de integridad.
+- **Alcance de la privacidad:** los fragmentos que recibe el agente pueden enviarse al proveedor de su LLM. La instalación debe advertirlo.
+- **Contenido no confiable:** los documentos pueden incluir instrucciones maliciosas. Quodix los entrega marcados como datos, pero no puede impedir por completo que el agente las siga.
+- **Límite de carpetas:** se rechazan rutas y enlaces simbólicos fuera del proyecto, salvo autorización local del usuario. Un repositorio clonado no puede concederse ese permiso desde su configuración.
+- **Datos en reposo:** el índice y el historial contienen texto sensible sin cifrar. Se restringen al usuario del sistema y se recomienda cifrado de disco.
+- **Borrado:** eliminar un documento quita su texto del índice. Las citas guardadas en el historial permanecen hasta su purga o vencimiento, y la CLI debe informarlo.
+
+### Confiabilidad
+
+- Varios agentes pueden consultar el mismo proyecto a la vez; solo un proceso escribe en el índice.
+- Una indexación interrumpida conserva la última versión válida de cada documento.
+- Cambiar de modelo de embeddings exige reconstruir los vectores. Quodix lo detecta y no mezcla modelos.
+- Un documento problemático no detiene el servidor.
+
+## 9. Evaluación de calidad
+
+El conjunto de pruebas tendrá:
+
+- entre 20 y 30 documentos, repartidos entre contratos y documentación técnica;
+- al menos 50 preguntas, repartidas entre ambos perfiles;
+- al menos 10 preguntas sin respuesta en los documentos;
+- citas alteradas en números, negaciones y palabras para probar el verificador.
+
+El repositorio es público: solo se suben documentos ficticios o con licencia que permita redistribuirlos. Los documentos reales se evalúan localmente.
+
+Una parte de las preguntas se reserva para la medición final y no se usa para ajustar umbrales.
+
+## 10. Roadmap
+
+### Fase 0: validación
+
+- Crear el conjunto de pruebas.
+- Comparar parser, modelos de embeddings y alternativas existentes.
+- Probar la instalación de dependencias nativas en Windows, macOS y Linux.
+
+**Criterio de salida:** decisión documentada de construir, extender un proyecto existente o cambiar el stack, con resultados medidos.
+
+### Fase 1: MVP
+
+- Requisitos P0.
+- Guía de inicio, pruebas con los agentes de nivel 1 y guías para los de nivel 2.
+
+**Criterio de salida:** metas de la sección 3 cumplidas, o ajustadas con una justificación documentada.
+
+### Fase 2: uso diario
+
+- Vigilancia de carpetas, metadatos y reranking local.
+- Vinculación automática de los agentes de nivel 2.
+- PDF con la cita resaltada e informes de evidencia.
+
+### Fase 3: documentos complejos
+
+- OCR, tablas y más formatos.
+- Comparación de versiones, vigencia y jerarquía de documentos.
+
+## 11. Riesgos
+
+| Riesgo | Impacto | Mitigación |
+|---|---|---|
+| Existen alternativas maduras | Alto | Compararlas en la Fase 0 antes de construir |
+| El agente ignora las tools o interpreta mal la evidencia | Alto | Descripciones claras, citas verificables y pruebas de punta a punta |
+| El parser altera el orden o el texto de un PDF | Alto | Medir la extracción y permitir abrir la fuente original |
+| Un escaneo ilegible se confunde con falta de información | Alto | Informar la cobertura en cada búsqueda |
+| Filtración entre clientes | Alto | Base por proyecto y proyecto fijado al arrancar |
+| Instrucciones maliciosas en documentos | Alto | Marcar el contenido como datos, tools sin acciones destructivas y advertencia al usuario |
+| `sqlite-vec` cambia o se abandona | Medio | Aislarlo en un módulo y mantener LanceDB como alternativa |
+| Diferencias entre clientes y versiones de MCP | Medio | Pruebas con clientes reales y dos revisiones del protocolo |
+| PC con pocos recursos | Medio | Modelo pequeño, lotes acotados y búsqueda léxica mientras se generan los vectores |
+
+## 12. Decisiones
+
+| Decisión | Estado |
+|---|---|
+| Usuarios principales: consultores, legales y desarrolladores | Tomada |
+| TypeScript | Tomada |
+| Open source con Apache-2.0 | Tomada |
+| Construir o extender una alternativa existente | Fase 0 |
+| Modelo de embeddings y parser de PDF | Fase 0 |
+| Agentes compatibles, por niveles (sección 6.4) | Tomada; se revisa con los resultados de las pruebas |
+| Disponibilidad de la marca «Quodix» | Pendiente; el nombre no figuraba en npm ni PyPI el 30 de diciembre de 2026 |

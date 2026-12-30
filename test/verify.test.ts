@@ -6,7 +6,7 @@ import { parse as parseYaml } from "yaml";
 import { loadProject } from "../src/project.ts";
 import { Store } from "../src/store.ts";
 import { sync } from "../src/sync.ts";
-import { quotePattern, verifyQuote } from "../src/verify.ts";
+import { findQuote, verifyQuote } from "../src/verify.ts";
 import { corpus, createProject, repo } from "./helpers.ts";
 
 const CONFIG = JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { rerank: false } });
@@ -47,7 +47,7 @@ test("evaluation quotes get the expected result and altered ones are never accep
 });
 
 test("only layout differences are tolerated", () => {
-  const matches = (document: string, quote: string) => quotePattern(quote).test(document);
+  const matches = (document: string, quote: string) => findQuote(document, quote).length > 0;
   const accepted: [string, string][] = [
     ["un plazo de\n\n  treinta días", "un plazo de treinta días"],
     ["pago automática-\nmente vencido", "pago automáticamente vencido"],
@@ -59,6 +59,10 @@ test("only layout differences are tolerated", () => {
     ["código E-4012", "E-4012"],
     ["entre 10-20 días", "20 días"],
     ["son 20.", "son 20"],
+    ["son 20. Luego 30", "son 20."],
+    ["pagará $500, neto", "$500,"],
+    ["en 2025 300 casos", "300 casos"],
+    ["pieza VN-3381", "3381"],
   ];
   for (const [document, quote] of accepted) assert.ok(matches(document, quote), `${quote} in ${document}`);
 
@@ -75,6 +79,18 @@ test("only layout differences are tolerated", () => {
     ["pago automática-\nmente", "pago automática"],
     ["contrato 2025–2026", "contrato 2025-2026"],
     ["El plazo", "el plazo"],
+    // The cut is hidden by punctuation at the edge of the quote.
+    ["un máximo de 10.000 filas", "un máximo de 10."],
+    ["un máximo de 10,5 filas", "un máximo de 10,"],
+    ["multa de 1.500 dólares", ".500 dólares"],
+    ["saldo de -$500", "$500"],
+    ["saldo de -$ 500", "$ 500"],
+    ["entre 10-20 días", "-20 días"],
+    ["multa de 1’500 dólares", "500 dólares"],
+    ["multa de 1 500 dólares", "500 dólares"],
+    ["de –20 a 60 °C", "20 a 60 °C"],
+    ["el 1/2 del total", "2 del total"],
+    ["(1.500)", "(1"],
     ["plazo máximo", "plazo maximo"],
     ["99,5% mensual", "99,5 % mensual"],
   ];
@@ -83,7 +99,9 @@ test("only layout differences are tolerated", () => {
 
 test("hostile documents and long quotes stay fast", () => {
   const start = performance.now();
-  for (const filler of ["\n", " ", "a-\n", "a- "]) quotePattern(`a${"b".repeat(2000)} c`).test(filler.repeat(100_000));
+  findQuote("1.".repeat(100_000), "1");
+  assert.equal(findQuote("-1 ".repeat(100_000), "-1").length, 100_000);
+  for (const filler of ["\n", " ", "a-\n", "a- "]) findQuote(filler.repeat(100_000), `a${"b".repeat(2000)} c`);
   assert.ok(performance.now() - start < 2000);
 });
 

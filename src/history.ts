@@ -57,6 +57,15 @@ export class History {
   constructor(dataDir: string, private readonly retentionDays: number) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dataDir, "history.db"));
+    try {
+      this.prepare();
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  private prepare(): void {
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("secure_delete = ON");
@@ -70,7 +79,8 @@ export class History {
   }
 
   private expire(): void {
-    this.purge(new Date(Date.now() - this.retentionDays * 86_400_000).toISOString());
+    const before = new Date(Date.now() - this.retentionDays * 86_400_000).toISOString();
+    if (this.db.prepare("SELECT 1 FROM queries WHERE at < ? LIMIT 1").get(before)) this.purge(before);
   }
 
   add(entry: Omit<HistoryEntry, "at">): void {
@@ -119,7 +129,7 @@ export class History {
   purge(before?: string): { deleted: number; erased: boolean } {
     const { changes: deleted } = this.db.prepare("DELETE FROM queries WHERE @before IS NULL OR at < @before")
       .run({ before: before ?? null });
-    const erased = !deleted || this.db.pragma("wal_checkpoint(TRUNCATE)", { simple: true }) === 0;
+    const erased = this.db.pragma("wal_checkpoint(TRUNCATE)", { simple: true }) === 0;
     return { deleted, erased };
   }
 

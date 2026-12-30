@@ -10,6 +10,7 @@ export interface Project {
   name: string;
   /** Absolute, resolved and inside the root. */
   knowledgeDirs: string[];
+  retrieval: { topK: number; maxTokens: number };
 }
 
 /** An error the user can fix. The CLI prints its message without a stack trace. */
@@ -29,6 +30,14 @@ function resolveKnowledgeDir(root: string, dir: string): string {
   return real;
 }
 
+function readInteger(value: unknown, name: string, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    throw new UserError(`${CONFIG_FILE}: "${name}" must be a whole number from ${min} to ${max}`);
+  }
+  return value as number;
+}
+
 export function loadProject(directory: string): Project {
   const root = realpathSync.native(directory);
   const file = join(root, CONFIG_FILE);
@@ -40,12 +49,22 @@ export function loadProject(directory: string): Project {
   } catch (error) {
     throw new UserError(`${CONFIG_FILE} is not valid JSON: ${(error as Error).message}`);
   }
-  const { project_name: name, knowledge_dirs: dirs } = (config ?? {}) as Record<string, unknown>;
+  const { project_name: name, knowledge_dirs: dirs, retrieval } = (config ?? {}) as Record<string, unknown>;
   if (typeof name !== "string" || !name) throw new UserError(`${CONFIG_FILE}: "project_name" must be a non-empty string`);
   if (!Array.isArray(dirs) || !dirs.length || !dirs.every((d) => typeof d === "string")) {
     throw new UserError(`${CONFIG_FILE}: "knowledge_dirs" must be a non-empty list of folders`);
   }
-  return { root, name, knowledgeDirs: dirs.map((dir) => resolveKnowledgeDir(root, dir)) };
+  const { top_k: topK, max_tokens_per_response: maxTokens } = (retrieval ?? {}) as Record<string, unknown>;
+  return {
+    root,
+    name,
+    knowledgeDirs: dirs.map((dir) => resolveKnowledgeDir(root, dir)),
+    retrieval: {
+      topK: readInteger(topK, "retrieval.top_k", 6, 1, 50),
+      // The minimum always leaves room for one complete passage.
+      maxTokens: readInteger(maxTokens, "retrieval.max_tokens_per_response", 3000, 500, 100_000),
+    },
+  };
 }
 
 export function initProject(directory: string, dirs: string[]): string {
@@ -60,14 +79,18 @@ export function initProject(directory: string, dirs: string[]): string {
   return file;
 }
 
+/** Lives outside the repository so document text is never committed by accident. */
+export function dataDir(): string {
+  return join(userDataDir(), "quodix");
+}
+
 function userDataDir(): string {
   if (process.platform === "win32") return process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
   if (process.platform === "darwin") return join(homedir(), "Library", "Application Support");
   return process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
 }
 
-/** Lives outside the repository so document text is never committed by accident. */
 export function projectDataDir(root: string): string {
   const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
-  return join(userDataDir(), "quodix", "projects", id);
+  return join(dataDir(), "projects", id);
 }

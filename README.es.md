@@ -4,7 +4,7 @@
 
 Evidencia verificable para agentes de IA, a partir de tus propios documentos.
 
-> **Estado:** desarrollo inicial. Indexa documentos, pero todavía no permite buscarlos. No está publicado en npm.
+> **Estado:** desarrollo inicial. Indexa y busca documentos desde la línea de comandos. Los agentes todavía no pueden usarlo y no está publicado en npm.
 
 Quodix será un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en tu PC. Permitirá que agentes como Claude Code, Codex, Pi Agent o gentle-shell busquen en los contratos, manuales y especificaciones de un proyecto, y que comprueben que cada cita textual existe en el documento.
 
@@ -33,12 +33,26 @@ Después, desde la carpeta de tu proyecto:
 ```bash
 quodix init --dir ./docs   # crea quodix.config.json; repite --dir para más carpetas
 quodix sync                # indexa los documentos nuevos, modificados y borrados
+quodix search "plazo de preaviso"
 ```
 
+- El primer `sync` descarga el modelo de búsqueda (unos 135 MB) desde Hugging Face. Tus documentos nunca se envían.
+- `quodix search` muestra los fragmentos con su archivo, página, sección o línea. Puedes acotarla con `--folder` y `--type`.
+- Los resultados pueden ser incompletos o irrelevantes: revisa los fragmentos.
 - `quodix sync` muestra los archivos que no puede leer, como escaneos, archivos dañados o protegidos con contraseña.
 - Para excluir archivos, crea `.quodixignore` en la carpeta del proyecto. Usa la sintaxis de `.gitignore`.
 - Las carpetas deben estar dentro del proyecto. Los enlaces simbólicos se omiten.
 - El índice contiene el texto de tus documentos, sin cifrar. Se guarda en tu carpeta de datos de usuario, fuera del proyecto.
+
+Opciones de `quodix.config.json`:
+
+```json
+{
+  "project_name": "mi-proyecto",
+  "knowledge_dirs": ["./docs"],
+  "retrieval": { "top_k": 6, "max_tokens_per_response": 3000 }
+}
+```
 
 ## Agentes previstos
 

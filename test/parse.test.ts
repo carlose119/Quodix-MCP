@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parse as parseYaml } from "yaml";
 import { chunkBlocks } from "../src/chunk.ts";
-import { parseDocument, UnreadableError } from "../src/parse.ts";
+import { parseDocument as parseFile, UnreadableError } from "../src/parse.ts";
 import { corpus, repo } from "./helpers.ts";
 
 interface Evidence { path: string; quote: string; section?: string; pages?: number[]; lines?: number[] }
@@ -12,6 +12,7 @@ const { questions, unreadable } = parseYaml(readFileSync(join(repo, "eval", "que
   questions: { id: string; evidence?: Evidence[] }[];
   unreadable: { path: string; reason: string }[];
 };
+const parseDocument = async (path: string, data: Buffer) => (await parseFile(path, data)).blocks;
 const read = (path: string) => parseDocument(path, readFileSync(join(corpus, path)));
 const flat = (text: string) => text.replace(/\s+/g, " ");
 

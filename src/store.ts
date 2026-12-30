@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import * as sqliteVec from "sqlite-vec";
 import type { Chunk } from "./chunk.ts";
 import type { Block, UnreadableReason } from "./parse.ts";
 
@@ -9,7 +10,8 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
     sha256 TEXT NOT NULL,
-    unreadable TEXT
+    unreadable TEXT,
+    empty_pages TEXT NOT NULL DEFAULT '[]'
   );
   CREATE TABLE IF NOT EXISTS blocks (
     document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -33,8 +35,10 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);
   CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(context, text, tokenize = 'unicode61 remove_diacritics 2');
-  CREATE TRIGGER IF NOT EXISTS chunks_fts_delete AFTER DELETE ON chunks BEGIN
+  CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(embedding FLOAT[384] distance_metric=cosine);
+  CREATE TRIGGER IF NOT EXISTS chunks_delete AFTER DELETE ON chunks BEGIN
     DELETE FROM chunks_fts WHERE rowid = old.id;
+    DELETE FROM chunks_vec WHERE rowid = old.id;
   END;
 `;
 
@@ -42,9 +46,38 @@ export interface StoredDocument {
   path: string;
   sha256: string;
   unreadable: UnreadableReason | null;
+  emptyPages: number[];
 }
 
-export type DocumentContent = { blocks: Block[]; chunks: Chunk[] } | { unreadable: UnreadableReason };
+export interface ChunkFilter {
+  /** Folder relative to the project, with forward slashes. */
+  folder?: string;
+  /** File extension without the dot. */
+  type?: string;
+}
+
+/** A search result. The location depends on the format of the document. */
+export interface SearchHit {
+  path: string;
+  sha256: string;
+  section: string[];
+  text: string;
+  page?: number;
+  paragraphs?: [number, number];
+  lines?: [number, number];
+}
+
+const FILTER = `document_id IN (
+  SELECT id FROM documents
+  WHERE (@folder IS NULL OR substr(path, 1, length(@folder)) = @folder)
+    AND (@type IS NULL OR lower(substr(path, -length(@type))) = @type))`;
+
+const filterValues = ({ folder, type }: ChunkFilter) => {
+  const prefix = folder?.replace(/^\.\//, "").replace(/\/+$/, "");
+  return { folder: prefix && prefix !== "." ? `${prefix}/` : null, type: type ? `.${type.toLowerCase()}` : null };
+};
+
+export type DocumentContent = { blocks: Block[]; chunks: Chunk[]; emptyPages: number[] } | { unreadable: UnreadableReason };
 
 export class Store {
   readonly db: Database.Database;
@@ -52,16 +85,21 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dataDir, "index.db"));
+    sqliteVec.load(this.db);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     // Overwrites deleted text, which would otherwise stay in the file.
     this.db.pragma("secure_delete = ON");
     this.db.exec(SCHEMA);
-    this.db.exec("INSERT INTO chunks_fts (chunks_fts, rank) VALUES ('secure-delete', 1)");
+    // The setting is stored in the file. Writing it again would make readers wait for writers.
+    if (!this.db.prepare("SELECT 1 FROM chunks_fts_config WHERE k = 'secure-delete'").get()) {
+      this.db.exec("INSERT INTO chunks_fts (chunks_fts, rank) VALUES ('secure-delete', 1)");
+    }
   }
 
   documents(): StoredDocument[] {
-    return this.db.prepare("SELECT path, sha256, unreadable FROM documents ORDER BY path").all() as StoredDocument[];
+    const rows = this.db.prepare("SELECT path, sha256, unreadable, empty_pages AS emptyPages FROM documents ORDER BY path").all();
+    return (rows as (StoredDocument & { emptyPages: string })[]).map((row) => ({ ...row, emptyPages: JSON.parse(row.emptyPages) }));
   }
 
   /** Replaces a document in one transaction, so readers see the old version or the new one. */
@@ -69,8 +107,9 @@ export class Store {
     this.db.transaction(() => {
       this.removeDocument(path);
       const unreadable = "unreadable" in content ? content.unreadable : null;
-      const id = this.db.prepare("INSERT INTO documents (path, sha256, unreadable) VALUES (?, ?, ?)")
-        .run(path, sha256, unreadable).lastInsertRowid;
+      const emptyPages = "unreadable" in content ? [] : content.emptyPages;
+      const id = this.db.prepare("INSERT INTO documents (path, sha256, unreadable, empty_pages) VALUES (?, ?, ?, ?)")
+        .run(path, sha256, unreadable, JSON.stringify(emptyPages)).lastInsertRowid;
       if ("unreadable" in content) return;
 
       const addBlock = this.db.prepare(`INSERT INTO blocks
@@ -92,6 +131,74 @@ export class Store {
 
   removeDocument(path: string): void {
     this.db.prepare("DELETE FROM documents WHERE path = ?").run(path);
+  }
+
+  chunksWithoutVector(limit: number): { id: number; path: string; section: string[]; text: string }[] {
+    const rows = this.db.prepare(`SELECT c.id, d.path, c.section, c.text FROM chunks c JOIN documents d ON d.id = c.document_id
+      WHERE c.id NOT IN (SELECT rowid FROM chunks_vec) ORDER BY c.id LIMIT ?`).all(limit);
+    return (rows as { id: number; path: string; section: string; text: string }[])
+      .map((row) => ({ ...row, section: JSON.parse(row.section) }));
+  }
+
+  addVectors(items: { id: number; vector: number[] }[]): void {
+    // Another process may have replaced the chunk, or added its vector, while the model was running.
+    const isPending = this.db.prepare(
+      "SELECT 1 FROM chunks WHERE id = @id AND NOT EXISTS (SELECT 1 FROM chunks_vec WHERE rowid = @id)");
+    const add = this.db.prepare("INSERT INTO chunks_vec (rowid, embedding) VALUES (?, ?)");
+    this.db.transaction(() => {
+      for (const { id, vector } of items) if (isPending.get({ id })) add.run(BigInt(id), new Float32Array(vector));
+    }).immediate();
+  }
+
+  hasVectors(): boolean {
+    return this.db.prepare("SELECT 1 FROM chunks_vec LIMIT 1").get() !== undefined;
+  }
+
+  /** Chunk ids, best first. */
+  matchText(ftsQuery: string, limit: number, filter: ChunkFilter): number[] {
+    return this.db.prepare(`SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH @ftsQuery
+      AND rowid IN (SELECT id FROM chunks WHERE ${FILTER}) ORDER BY rank LIMIT @limit`)
+      .pluck().all({ ftsQuery, limit, ...filterValues(filter) }) as number[];
+  }
+
+  /** Chunk ids, best first. */
+  matchVector(vector: number[], limit: number, filter: ChunkFilter): number[] {
+    return this.db.prepare(`SELECT rowid FROM chunks_vec WHERE embedding MATCH @vector AND k = @limit
+      AND rowid IN (SELECT id FROM chunks WHERE ${FILTER}) ORDER BY distance`)
+      .pluck().all({ vector: new Float32Array(vector), limit, ...filterValues(filter) }) as number[];
+  }
+
+  hits(chunkIds: number[]): SearchHit[] {
+    const find = this.db.prepare(`SELECT d.path, d.sha256, c.section, c.text, min(b.page) AS page,
+        min(b.paragraph) AS firstParagraph, max(b.paragraph) AS lastParagraph,
+        min(b.first_line) AS firstLine, max(b.last_line) AS lastLine
+      FROM chunks c JOIN documents d ON d.id = c.document_id
+        JOIN blocks b ON b.document_id = c.document_id AND b.position BETWEEN c.first_block AND c.last_block
+      WHERE c.id = ? GROUP BY c.id`);
+    return chunkIds.flatMap((id) => {
+      const row = find.get(id) as (Record<"page" | "firstParagraph" | "lastParagraph" | "firstLine" | "lastLine", number | null>
+        & { path: string; sha256: string; section: string; text: string }) | undefined;
+      if (!row) return [];
+      return [{
+        path: row.path,
+        sha256: row.sha256,
+        section: JSON.parse(row.section) as string[],
+        text: row.text,
+        ...(row.page !== null && { page: row.page }),
+        ...(row.firstParagraph !== null && { paragraphs: [row.firstParagraph, row.lastParagraph!] as [number, number] }),
+        ...(row.firstLine !== null && { lines: [row.firstLine, row.lastLine!] as [number, number] }),
+      }];
+    });
+  }
+
+  /** What the search could not see. Missing evidence is not proof that the information does not exist. */
+  coverage(): { indexed: number; pending: number; unreadable: number; partial: number } {
+    return this.db.prepare(`SELECT
+      count(*) FILTER (WHERE unreadable IS NULL) AS indexed,
+      count(*) FILTER (WHERE id IN (SELECT document_id FROM chunks WHERE id NOT IN (SELECT rowid FROM chunks_vec))) AS pending,
+      count(*) FILTER (WHERE unreadable IS NOT NULL) AS unreadable,
+      count(*) FILTER (WHERE empty_pages <> '[]') AS partial
+      FROM documents`).get() as ReturnType<Store["coverage"]>;
   }
 
   close(): void {

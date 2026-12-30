@@ -26,22 +26,29 @@ export class UnreadableError extends Error {
   }
 }
 
-const parsers: Record<string, (data: Buffer) => Block[] | Promise<Block[]>> = {
+const parsers: Record<string, (data: Buffer) => ParsedDocument | Promise<ParsedDocument>> = {
   ".pdf": parsePdf,
-  ".docx": parseDocx,
-  ".md": (data) => parseLines(data, true),
-  ".txt": (data) => parseLines(data, false),
+  ".docx": async (data) => ({ blocks: await parseDocx(data), emptyPages: [] }),
+  ".md": (data) => ({ blocks: parseLines(data, true), emptyPages: [] }),
+  ".txt": (data) => ({ blocks: parseLines(data, false), emptyPages: [] }),
 };
 
 export const isSupported = (path: string): boolean => extname(path).toLowerCase() in parsers;
 
-export async function parseDocument(path: string, data: Buffer): Promise<Block[]> {
-  const blocks = await parsers[extname(path).toLowerCase()]!(data);
-  if (!blocks.length) throw new UnreadableError("no_text");
-  return blocks;
+export interface ParsedDocument {
+  blocks: Block[];
+  /** PDF pages without text. They may be scans, or just blank. */
+  emptyPages: number[];
 }
 
-async function parsePdf(data: Buffer): Promise<Block[]> {
+export async function parseDocument(path: string, data: Buffer): Promise<ParsedDocument> {
+  const parsed = await parsers[extname(path).toLowerCase()]!(data);
+  const { blocks } = parsed;
+  if (!blocks.length) throw new UnreadableError("no_text");
+  return parsed;
+}
+
+async function parsePdf(data: Buffer): Promise<ParsedDocument> {
   const parser = new LiteParse({
     outputFormat: "markdown",
     extractBlocks: true,
@@ -60,7 +67,7 @@ async function parsePdf(data: Buffer): Promise<Block[]> {
     // Anything else may not be the file's fault, so it is not recorded as unreadable.
     throw error;
   }
-  return result.pages.flatMap((page) =>
+  const blocks = result.pages.flatMap((page) =>
     (page.blocks ?? []).flatMap((block): Block[] => {
       const rows = [...(block.header ? [block.header] : []), ...(block.rows ?? [])];
       const text = rows.length
@@ -77,6 +84,8 @@ async function parsePdf(data: Buffer): Promise<Block[]> {
       }];
     }),
   );
+  const pagesWithText = new Set(blocks.map((block) => block.page));
+  return { blocks, emptyPages: result.pages.map((page) => page.pageNum).filter((page) => !pagesWithText.has(page)) };
 }
 
 /** The parts of Mammoth's document tree used here. It has no published types. */

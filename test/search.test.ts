@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { cpSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { test } from "node:test";
+import { parse as parseYaml } from "yaml";
+import { download, embedPending } from "../src/models.ts";
+import { loadProject } from "../src/project.ts";
+import { search } from "../src/search.ts";
+import { Store } from "../src/store.ts";
+import { sync } from "../src/sync.ts";
+import { corpus, createProject, repo } from "./helpers.ts";
+
+const flat = (text: string) => text.replace(/\s+/g, " ");
+
+function useDataDir(t: { after: (fn: () => void) => void }, home: string) {
+  const names = ["HOME", "LOCALAPPDATA", "XDG_DATA_HOME"];
+  const saved = names.map((name) => process.env[name]);
+  for (const name of names) process.env[name] = home;
+  t.after(() => names.forEach((name, i) => (saved[i] === undefined ? delete process.env[name] : (process.env[name] = saved[i]))));
+}
+
+test("search meets the recall goal on the evaluation set", async (t) => {
+  const { base, root, dataHome, write } = createProject(t);
+  useDataDir(t, dataHome);
+  cpSync(corpus, join(root, "docs"), { recursive: true });
+  write("quodix.config.json", JSON.stringify({ project_name: "eval", knowledge_dirs: ["docs"] }));
+  const store = new Store(join(base, "index"));
+  try {
+    await sync(loadProject(root), store);
+    await embedPending(store);
+    // The "final" questions are reserved for the final measurement.
+    const { questions } = parseYaml(readFileSync(join(repo, "eval", "questions.yaml"), "utf8"));
+    const tuning = questions.filter((q: any) => q.split === "tuning" && q.answerable);
+    const misses: string[] = [];
+    for (const { id, question, evidence } of tuning) {
+      const { results } = await search(store, question, { topK: 6, maxTokens: 3000 });
+      const found = evidence.every(({ path, quote, pages, lines }: any) => results.some((hit) =>
+        hit.path === `docs/${path}` && flat(hit.text).includes(quote)
+        && (!pages || pages.includes(hit.page)) && (!lines || (hit.lines![0] <= lines[0] && lines[0] <= hit.lines![1]))));
+      if (!found) misses.push(id);
+    }
+    const recall = 1 - misses.length / tuning.length;
+    t.diagnostic(`recall@6 ${(recall * 100).toFixed(1)}%, missed: ${misses.join(", ") || "none"}`);
+    assert.ok(recall >= 0.9);
+    assert.deepEqual((await search(store, "preaviso", { topK: 6, maxTokens: 3000 })).coverage,
+      { indexed: 24, pending: 0, unreadable: 3, partial: 0 });
+  } finally {
+    store.close();
+  }
+});
+
+test("the search command shows verbatim passages with their location", (t) => {
+  const { run } = createProject(t, {
+    "docs/manual.md": "# Manual\n\n## Errores\n\nE-4012: sobrepresión en la línea.\n\n## Batería\n\nUse una batería CR2032.",
+    "docs/legal/contrato.txt": "El preaviso es de treinta días.",
+  });
+  run("init", "--dir", "docs");
+  assert.deepEqual(run("search", "preaviso"), {
+    status: 0,
+    stdout: "No evidence found in the indexed documents.\n",
+    stderr: 'No documents are indexed. Run "quodix sync" first.\n',
+  });
+  run("sync");
+  const code = run("search", "E-4012");
+  assert.match(code.stdout, /^docs\/manual\.md, line 5, Errores\nE-4012: sobrepresión en la línea\.\n/);
+  assert.deepEqual([code.status, code.stderr], [0, ""]);
+  // No shared words: only the meaning connects them.
+  assert.match(run("search", "¿Qué pila lleva el equipo?").stdout, /^docs\/manual\.md, line 9, Batería$/m);
+  // Filters
+  assert.equal(run("search", "preaviso", "--folder", "docs/legal/").stdout, "docs/legal/contrato.txt, line 1\nEl preaviso es de treinta días.\n\n");
+  assert.equal(run("search", "preaviso", "--type", "TXT").stdout, "docs/legal/contrato.txt, line 1\nEl preaviso es de treinta días.\n\n");
+  assert.equal(run("search", "preaviso", "--folder", "docs/leg").stdout, "No evidence found in the indexed documents.\n");
+  assert.equal(run("search").stderr, 'Missing question. Example: quodix search "notice period"\n');
+  assert.equal(run("search", 'AND "*(').status, 0);
+});
+
+test("results respect the configured limits without cutting passages", (t) => {
+  const paragraph = (n: number) => `Cláusula ${n}. ${"El proveedor entregará el informe mensual al cliente. ".repeat(14).trim()}`;
+  const { write, run } = createProject(t, {
+    "docs/a.md": Array.from({ length: 5 }, (_, i) => `# ${i}\n\n${paragraph(i)}`).join("\n\n"),
+  });
+  const passages = (retrieval: object) => {
+    write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval }));
+    return run("search", "informe mensual").stdout.match(/^Cláusula.*cliente\.$/gm)?.length;
+  };
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"] }));
+  run("sync");
+  assert.equal(passages({}), 5);
+  assert.equal(passages({ top_k: 2 }), 2);
+  assert.equal(passages({ max_tokens_per_response: 600 }), 2);
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { top_k: 0 } }));
+  assert.equal(run("search", "x").stderr, 'quodix.config.json: "retrieval.top_k" must be a whole number from 1 to 50\n');
+});
+
+test("text search works while vectors are pending, and says so", async (t) => {
+  const { base, root, write } = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"] }));
+  const store = new Store(join(base, "index"));
+  await sync(loadProject(root), store);
+  const { results, coverage } = await search(store, "preaviso", { topK: 6, maxTokens: 3000 });
+  store.close();
+  assert.deepEqual([results.length, coverage.pending], [1, 1]);
+});
+
+test("a PDF with some pages without text is reported", (t) => {
+  const stream = "BT /F1 12 Tf 72 700 Td (Texto legible.) Tj ET";
+  const { run } = createProject(t, { "docs/a.pdf": `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length ${stream.length}>>stream
+${stream}
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+6 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF` });
+  run("init", "--dir", "docs");
+  assert.equal(run("sync").stderr, "Pages without text: docs/a.pdf (2); they may be scans\n");
+  assert.equal(run("search", "legible").stderr,
+    'Files not searched completely: 1. Run "quodix sync" for details.\n');
+});
+
+test("a file that another process finished downloading first is kept", async (t) => {
+  const { base } = createProject(t);
+  const target = join(base, "models", "fake", "model.onnx");
+  // The other process creates the target while this one downloads. A folder makes the rename fail on every system.
+  const server = createServer((_, response) => {
+    mkdirSync(join(target, "in-use"), { recursive: true });
+    response.end("content");
+  }).listen(0);
+  t.after(() => server.close());
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const sha256 = createHash("sha256").update("content").digest("hex");
+  await download({ name: "fake", url, files: { "model.onnx": sha256 } }, join(base, "models"));
+  assert.deepEqual(readdirSync(join(base, "models", "fake")), ["model.onnx"]);
+});
+
+test("a model file with a wrong checksum is discarded", async (t) => {
+  const { base } = createProject(t);
+  const models = join(base, "models");
+  const server = createServer((_, response) => response.end("tampered")).listen(0);
+  t.after(() => server.close());
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  await assert.rejects(download({ name: "fake", url, files: { "model.onnx": "0".repeat(64) } }, models),
+    { message: "Could not download the fake model: the file does not match its expected checksum" });
+  assert.deepEqual(readdirSync(join(models, "fake")), []);
+});

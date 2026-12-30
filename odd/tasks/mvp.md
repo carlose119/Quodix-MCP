@@ -15,7 +15,7 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 ## Tasks
 
 - [x] T1: configuración, lectura e indexación incremental con `init` y `sync` (S1, S6, S7).
-- [ ] T2: embeddings y búsqueda híbrida con `search` (S2).
+- [x] T2: embeddings y búsqueda híbrida con `search` (S2).
 - [ ] T3: reranker y nivel de evidencia (S2).
 - [ ] T4: verificación de citas con `verify` (S3).
 - [ ] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
@@ -34,3 +34,4 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
   - Limitar el tamaño de los archivos: un DOCX muy comprimido puede agotar la memoria.
   - Recuperar un índice dañado. Hoy hay que borrar a mano la base de datos.
   - Escapar caracteres de control en los nombres de archivo que muestra la CLI.
+- L5: T2 terminada. Recall@6 de 93,1 % en las preguntas `tuning` (fallan L-08 y T-19). Falta medir la latencia con 500 documentos (T7).

@@ -18,13 +18,16 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
+    "pretest": "node --import tsx test/setup.ts",
     "test": "node --import tsx --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "@huggingface/transformers": "4.4.0",
     "@llamaindex/liteparse": "2.26.0",
     "better-sqlite3": "13.2.0",
     "ignore": "7.0.18",
-    "mammoth": "1.13.1"
+    "mammoth": "1.13.1",
+    "sqlite-vec": "0.1.9"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",

@@ -6,13 +6,13 @@ Quodix MCP is a local RAG server that gives agents verifiable evidence and citat
 
 The project is in Phase 1 (MVP). `odd/tasks/mvp.md` lists the tasks and their status.
 
-`quodix init` and `quodix sync` work. Search, quote verification, history and the MCP server do not exist yet.
+`quodix init`, `quodix sync` and `quodix search` work. The reranker, quote verification, history and the MCP server do not exist yet.
 
 Commands, from the root:
 
 - `npm ci`: installs the dependencies.
 - `npm run typecheck`: checks the types.
-- `npm test`: runs all tests. They use temporary folders and never your real index.
+- `npm test`: runs all tests. They use temporary folders and never your real index. The first run downloads the models to `node_modules/.cache`.
 - `npm run build`: compiles to `dist/`.
 
 Commands, from `eval/`, the evaluation set with fictional documents:
@@ -33,8 +33,12 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/chunk.ts` | Groups blocks into search chunks |
 | `src/store.ts` | SQLite schema and writes |
 | `src/sync.ts` | Finds changes and updates the index |
+| `src/models.ts` | Downloads, checks and runs the local models |
+| `src/search.ts` | Merges text and vector results |
 
 - Block text must stay verbatim, because quotes are verified against it. Keep `normalizePunctuation: false` in LiteParse.
+- Models are pinned to a revision and a checksum. Update both together.
+- Do not use the `final` questions of `eval/` to tune the search.
 - Test commands through the CLI, as a user would run them.
 
 ## Keep the documentation current

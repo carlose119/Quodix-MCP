@@ -15,6 +15,8 @@ export interface SyncReport {
   unchanged: number;
   /** Every indexed file whose content cannot be searched, not only the new ones. */
   unreadable: { path: string; reason: UnreadableReason }[];
+  /** PDF files with some pages without text. */
+  partial: { path: string; pages: number[] }[];
   /** Files and folders that could not be processed. Their last indexed version is kept. */
   failed: { path: string; error: string }[];
   /** Symbolic links are never followed. */
@@ -55,8 +57,8 @@ function findFiles(project: Project): { files: string[]; links: string[]; failed
 
 async function readContent(path: string, data: Buffer): Promise<DocumentContent> {
   try {
-    const blocks = await parseDocument(path, data);
-    return { blocks, chunks: chunkBlocks(blocks) };
+    const { blocks, emptyPages } = await parseDocument(path, data);
+    return { blocks, emptyPages, chunks: chunkBlocks(blocks) };
   } catch (error) {
     if (error instanceof UnreadableError) return { unreadable: error.reason };
     throw error;
@@ -67,7 +69,7 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
   const { files, links, failed } = findFiles(project);
   const known = new Map(store.documents().map((document) => [document.path, document]));
   const report: SyncReport = {
-    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], failed, skippedLinks: links,
+    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], partial: [], failed, skippedLinks: links,
   };
 
   for (const path of files) {
@@ -99,5 +101,6 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
     report.removed.push(path);
   }
   report.unreadable = store.documents().flatMap(({ path, unreadable }) => (unreadable ? [{ path, reason: unreadable }] : []));
+  report.partial = store.documents().flatMap(({ path, emptyPages: pages }) => (pages.length ? [{ path, pages }] : []));
   return report;
 }

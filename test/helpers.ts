@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 
 export const repo = fileURLToPath(new URL("../", import.meta.url));
 export const corpus = join(repo, "eval", "corpus");
+
+/** Models are downloaded once and shared by all tests. */
+export const modelCache = join(repo, "node_modules", ".cache", "quodix-models");
 
 /** Blocks reading a file or listing a folder. Returns the function that restores access. */
 export function denyAccess(path: string): () => void {
@@ -31,6 +34,10 @@ export function createProject(t: TestContext, files: Record<string, string | Buf
   for (const [path, content] of Object.entries(files)) write(path, content);
 
   const home = join(base, "home");
+  const dataDir = join(home, ...(process.platform === "darwin" ? ["Library", "Application Support"] : []), "quodix");
+  mkdirSync(modelCache, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+  symlinkSync(modelCache, join(dataDir, "models"), "junction");
   const run = (...args: string[]) => {
     const { status, stdout, stderr } = spawnSync(
       process.execPath,
@@ -39,5 +46,5 @@ export function createProject(t: TestContext, files: Record<string, string | Buf
     );
     return { status, stdout, stderr };
   };
-  return { base, root, write, run };
+  return { base, root, dataHome: home, write, run };
 }

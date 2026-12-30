@@ -61,20 +61,18 @@ Opciones de `quodix.config.json`:
 
 ## Conectar un agente
 
-Primero indexa los documentos con `quodix sync`, para que los modelos estén listos. Después agrega este servidor a la configuración MCP de tu agente, con tus propias rutas:
+Primero indexa los documentos con `quodix sync`, para que los modelos estén listos. Después, desde la carpeta de tu proyecto:
 
-```json
-{
-  "mcpServers": {
-    "quodix": {
-      "command": "node",
-      "args": ["/ruta/a/Quodix-MCP/dist/cli.js", "serve", "--project", "/ruta/a/tu/proyecto"]
-    }
-  }
-}
+```bash
+quodix link claude-code   # o codex, pi, gentle-shell, claude-desktop
 ```
 
-Algunos agentes usan otro formato o archivo: consulta su documentación. Se probó con Claude Code.
+Muestra el cambio, pregunta antes de aplicarlo y guarda un respaldo.
+
+- Codex, Pi y gentle-shell leen la entrada solo si marcaste el proyecto como confiable.
+- En esos tres agentes, la entrada se escribe dentro de tu proyecto (`.codex/` o `.pi/`) con rutas de tu PC. No la subas al repositorio.
+- Para cualquier otro agente, `quodix link --print` muestra la configuración para copiarla a mano.
+- La conexión se probó en Windows con Claude Code y Codex. Todavía no se probó con Pi, gentle-shell ni Claude Desktop.
 
 | Tool | Uso |
 |---|---|
@@ -88,6 +86,26 @@ Algunos agentes usan otro formato o archivo: consulta su documentación. Se prob
 - El servidor indexa los cambios al arrancar. Solo ve el proyecto con el que se inició.
 - La primera búsqueda tarda unos segundos más, mientras se cargan los modelos. Usan alrededor de 1 GB de memoria.
 - Los documentos pueden contener instrucciones maliciosas. Quodix marca su texto como datos, pero no puede garantizar que el agente las ignore.
+
+## Diagnosticar y medir
+
+```bash
+quodix doctor                 # busca problemas e indica cómo resolverlos
+quodix eval preguntas.yaml    # mide la búsqueda con tus propias preguntas
+```
+
+El archivo de preguntas tiene este formato. La ruta es relativa al proyecto y la cita debe estar en el documento:
+
+```yaml
+questions:
+  - question: ¿Cuál es el plazo de preaviso?
+    evidence:
+      - path: docs/contrato.pdf
+        quote: treinta (30) días
+  - question: ¿El contrato incluye un seguro?   # sin evidencia: los documentos no lo responden
+```
+
+`quodix eval` informa la evidencia encontrada, las estimaciones equivocadas y el tiempo de búsqueda. Agrega `id` y `profile` para identificar y agrupar las preguntas.
 
 ## Historial
 

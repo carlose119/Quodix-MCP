@@ -112,7 +112,7 @@ function openHistory(project: Project, dataDir: string): { history?: History; wa
     return {};
   } catch (error) {
     console.error(`The history is not available: ${(error as Error).message}`);
-    return { warning: "The history of searches is not available." };
+    return project.history.enabled ? { warning: "The history of searches is not available." } : {};
   }
 }
 

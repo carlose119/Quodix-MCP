@@ -46,6 +46,7 @@ test("purge says whether the text is gone from the disk", (t) => {
   const rows = reader.prepare("SELECT * FROM queries").iterate();
   rows.next();
   assert.deepEqual(history.purge(), { deleted: 1, erased: false });
+  assert.deepEqual(history.purge(), { deleted: 0, erased: false });
   rows.return!();
   reader.close();
   history.add(entry("other"));

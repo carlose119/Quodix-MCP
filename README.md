@@ -61,20 +61,18 @@ Optional settings in `quodix.config.json`:
 
 ## Connect an agent
 
-Index the documents first with `quodix sync`, so that the models are ready. Then add this server to the MCP configuration of your agent, with your own paths:
+Index the documents first with `quodix sync`, so that the models are ready. Then, from your project's folder:
 
-```json
-{
-  "mcpServers": {
-    "quodix": {
-      "command": "node",
-      "args": ["/path/to/Quodix-MCP/dist/cli.js", "serve", "--project", "/path/to/your/project"]
-    }
-  }
-}
+```bash
+quodix link claude-code   # or codex, pi, gentle-shell, claude-desktop
 ```
 
-Some agents use a different format or file: check their documentation. It has been tested with Claude Code.
+It shows the change, asks before applying it and saves a backup.
+
+- Codex, Pi and gentle-shell read the entry only if you have marked the project as trusted.
+- For those three agents, the entry is written inside your project (`.codex/` or `.pi/`) with paths of your computer. Do not commit it.
+- For any other agent, `quodix link --print` shows the configuration to copy by hand.
+- The connection has been tested on Windows with Claude Code and Codex. It has not been tested yet with Pi, gentle-shell and Claude Desktop.
 
 | Tool | Use |
 |---|---|
@@ -88,6 +86,26 @@ Some agents use a different format or file: check their documentation. It has be
 - The server indexes changes when it starts. It only sees the project it was started with.
 - The first search takes a few more seconds, while the models load. They use about 1 GB of memory.
 - Documents may contain malicious instructions. Quodix marks their text as data, but it cannot guarantee that the agent ignores them.
+
+## Check and measure
+
+```bash
+quodix doctor                # looks for problems and says how to fix them
+quodix eval questions.yaml   # measures the search with your own questions
+```
+
+The questions file has this format. The path is relative to the project, and the quote must be in the document:
+
+```yaml
+questions:
+  - question: What is the notice period?
+    evidence:
+      - path: docs/contract.pdf
+        quote: thirty (30) days
+  - question: Does the contract include insurance?   # no evidence: the documents do not answer it
+```
+
+`quodix eval` reports the evidence found, the wrong estimates and the search time. Add `id` and `profile` to identify and group the questions.
 
 ## History
 

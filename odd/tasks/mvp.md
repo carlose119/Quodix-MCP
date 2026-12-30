@@ -19,7 +19,7 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - [x] T3: reranker y nivel de evidencia (S2).
 - [x] T4: verificación de citas con `verify` (S3).
 - [x] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
-- [ ] T6: `link`, `doctor` y `eval` (S5).
+- [x] T6: `link`, `doctor` y `eval` (S5).
 - [ ] T7: pruebas con los agentes de nivel 1, medición final y publicación en npm (S5).
 
 ## Log
@@ -41,3 +41,5 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - L9: antes del servidor MCP, en T5: que una búsqueda no descargue modelos, limitar los fragmentos que relee el reranker, no ocultar errores de la base de datos y probar el límite entre `weak` y `none`.
 - L10: T5 terminada. El servidor funciona con clientes de los protocolos 2026-07-28 y 2025. Prueba manual con Claude Code 2.1.358 en Windows: encontró la adenda vigente, verificó la cita y quedó en el historial. La primera búsqueda tardó 5,1 s por la carga de los modelos.
 - L11: antes de T6 se corrigieron los pendientes del historial (L10) y la recuperación de un índice dañado (L4). Sigue pendiente limitar el tamaño de los archivos: decidir en T7.
+- L12: T6 terminada. `link` se probó con Claude Code 2.1.358 (conectado) y Codex 0.153.4 (configuración leída), en carpetas aisladas. Falta probar Pi, gentle-shell y Claude Desktop en T7.
+- L13: límite conocido: dos proyectos de Quodix dentro del mismo repositorio Git comparten la entrada de Claude Code. `link` avisa antes de reemplazarla.

@@ -2,7 +2,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { runDoctor } from "./doctor.ts";
+import { runEval } from "./eval.ts";
 import { History } from "./history.ts";
+import { runLink } from "./link.ts";
 import { download, embedPending, RERANKER } from "./models.ts";
 import { FILE_TYPES } from "./parse.ts";
 import { initProject, loadProject, projectDataDir, projectFile, projectFolder, UserError } from "./project.ts";
@@ -10,6 +13,7 @@ import { search } from "./search.ts";
 import { serve } from "./server.ts";
 import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
+import { print, warn } from "./terminal.ts";
 import { verifyQuote } from "./verify.ts";
 
 const HELP = `Usage: quodix <command>
@@ -26,6 +30,12 @@ Commands:
   history               Show the searches made by agents
   history search <text> Show the ones that include a text
   history purge         Delete the ones --before <YYYY-MM-DD>, or --all
+  link <agent>          Connect an agent to this project: claude-code, codex, pi, gentle-shell or
+                        claude-desktop. It shows the change and asks before applying it
+    --yes               Apply the change without asking
+  link --print          Show the configuration to connect any other agent by hand
+  doctor                Look for problems in the project, its index, the models and the agents
+  eval <questions.yaml> Measure the search with your own questions
   serve                 Start the MCP server, which agents run by themselves
     --project <folder>  Project folder, if it is not the current one
 
@@ -38,12 +48,6 @@ const REASONS = {
   no_text: "no text; it may be a scan",
   not_utf8: "not UTF-8 text",
 };
-
-/** File names and document text are untrusted and could contain terminal control sequences. */
-const printable = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "\ufffd");
-
-const print = (text: string) => console.log(printable(text));
-const warn = (text: string) => console.warn(printable(text));
 
 function init(args: string[]): void {
   const { values } = parseArgs({ args, options: { dir: { type: "string", multiple: true } } });
@@ -225,12 +229,16 @@ async function main([command, ...args]: string[]): Promise<void> {
   else if (command === "verify") await runVerify(args);
   else if (command === "history") runHistory(args);
   else if (command === "serve") runServe(args);
+  else if (command === "link") await runLink(args);
+  else if (command === "doctor") await runDoctor(args);
+  else if (command === "eval") await runEval(args);
   else if (!command || command === "--help" || command === "-h") console.log(HELP);
   else throw new UserError(`Unknown command: ${command}\n\n${HELP}`);
 }
 
 main(process.argv.slice(2)).catch((error: Error & { code?: string }) => {
   const expected = error instanceof UserError || error.code?.startsWith("ERR_PARSE_ARGS");
-  console.error(expected ? error.message : error);
+  if (expected) warn(error.message);
+  else console.error(error);
   process.exitCode = 1;
 });

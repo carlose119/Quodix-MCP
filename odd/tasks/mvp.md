@@ -30,3 +30,7 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
   - Autorizar localmente carpetas externas (PRD, sección 8). Por ahora se rechazan todas.
   - LiteParse puede mezclar el pie de página con una frase que pasa de una columna a otra. Esa frase no se podrá verificar en T4.
   - Un PDF con algunas páginas escaneadas y otras con texto no genera aviso. Resolver con RF-13 en T2.
+- L4: la revisión de T1 dejó 13 observaciones. Se corrigieron las de robustez, texto borrado recuperable, títulos sin contenido y lectura de Markdown y DOCX. Quedan para T6:
+  - Limitar el tamaño de los archivos: un DOCX muy comprimido puede agotar la memoria.
+  - Recuperar un índice dañado. Hoy hay que borrar a mano la base de datos.
+  - Escapar caracteres de control en los nombres de archivo que muestra la CLI.

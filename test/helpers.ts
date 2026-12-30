@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -7,6 +7,16 @@ import { fileURLToPath } from "node:url";
 
 export const repo = fileURLToPath(new URL("../", import.meta.url));
 export const corpus = join(repo, "eval", "corpus");
+
+/** Blocks reading a file or listing a folder. Returns the function that restores access. */
+export function denyAccess(path: string): () => void {
+  if (process.platform === "win32") {
+    execFileSync("icacls", [path, "/deny", "*S-1-1-0:(RD)"]);
+    return () => execFileSync("icacls", [path, "/remove:d", "*S-1-1-0"]);
+  }
+  chmodSync(path, 0);
+  return () => chmodSync(path, 0o755);
+}
 
 /** A project folder and a separate user data folder, both deleted after the test. */
 export function createProject(t: TestContext, files: Record<string, string | Buffer> = {}) {

@@ -15,19 +15,27 @@ export interface SyncReport {
   unchanged: number;
   /** Every indexed file whose content cannot be searched, not only the new ones. */
   unreadable: { path: string; reason: UnreadableReason }[];
-  /** Files that could not be opened. Their last indexed version is kept. */
+  /** Files and folders that could not be processed. Their last indexed version is kept. */
   failed: { path: string; error: string }[];
   /** Symbolic links are never followed. */
   skippedLinks: string[];
 }
 
-function findFiles(project: Project): { files: string[]; links: string[] } {
+function findFiles(project: Project): { files: string[]; links: string[]; failed: SyncReport["failed"] } {
   const ignoreFile = join(project.root, ".quodixignore");
   const rules = ignore().add(existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "");
   const files = new Set<string>();
   const links = new Set<string>();
+  const failed = new Map<string, string>();
   const walk = (directory: string) => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch (error) {
+      failed.set(relative(project.root, directory).replaceAll(sep, "/"), (error as Error).message);
+      return;
+    }
+    for (const entry of entries) {
       const absolute = join(directory, entry.name);
       const path = relative(project.root, absolute).replaceAll(sep, "/");
       if (rules.ignores(entry.isDirectory() ? `${path}/` : path)) continue;
@@ -38,7 +46,11 @@ function findFiles(project: Project): { files: string[]; links: string[] } {
     }
   };
   project.knowledgeDirs.forEach(walk);
-  return { files: [...files].sort(), links: [...links].sort() };
+  return {
+    files: [...files].sort(),
+    links: [...links].sort(),
+    failed: [...failed].map(([path, error]) => ({ path, error })),
+  };
 }
 
 async function readContent(path: string, data: Buffer): Promise<DocumentContent> {
@@ -52,33 +64,37 @@ async function readContent(path: string, data: Buffer): Promise<DocumentContent>
 }
 
 export async function sync(project: Project, store: Store, options: { rebuild?: boolean } = {}): Promise<SyncReport> {
-  const { files, links } = findFiles(project);
+  const { files, links, failed } = findFiles(project);
   const known = new Map(store.documents().map((document) => [document.path, document]));
   const report: SyncReport = {
-    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], failed: [], skippedLinks: links,
+    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], failed, skippedLinks: links,
   };
 
   for (const path of files) {
     const previous = known.get(path);
-    let data: Buffer;
+    let sha256: string;
+    let content: DocumentContent;
     try {
-      data = await readFile(join(project.root, path));
+      const data = await readFile(join(project.root, path));
+      sha256 = createHash("sha256").update(data).digest("hex");
+      if (previous?.sha256 === sha256 && !options.rebuild) {
+        report.unchanged++;
+        continue;
+      }
+      content = await readContent(path, data);
     } catch (error) {
       report.failed.push({ path, error: (error as Error).message });
       continue;
     }
-    const sha256 = createHash("sha256").update(data).digest("hex");
-    if (previous?.sha256 === sha256 && !options.rebuild) {
-      report.unchanged++;
-      continue;
-    }
-    store.replaceDocument(path, sha256, await readContent(path, data));
+    store.replaceDocument(path, sha256, content);
     (previous ? report.updated : report.added).push(path);
   }
 
   const present = new Set(files);
+  // A folder that could not be listed says nothing about its documents.
+  const isUnknown = (path: string) => failed.some((folder) => folder.path === "" || path.startsWith(`${folder.path}/`));
   for (const path of known.keys()) {
-    if (present.has(path)) continue;
+    if (present.has(path) || isUnknown(path)) continue;
     store.removeDocument(path);
     report.removed.push(path);
   }

@@ -39,6 +39,9 @@ test("unreadable files report their reason", async () => {
     await assert.rejects(read(path), (error) => error instanceof UnreadableError && error.reason === reason, path);
   }
   await assert.rejects(parseDocument("a.docx", Buffer.from("not a zip")), { reason: "corrupt" });
+  // Word stores protected files as an OLE container with this stream.
+  const protectedDocx = Buffer.concat([Buffer.from("d0cf11e0a1b11ae1", "hex"), Buffer.from("EncryptedPackage", "utf16le")]);
+  await assert.rejects(parseDocument("a.docx", protectedDocx), { reason: "encrypted" });
   await assert.rejects(parseDocument("a.txt", Buffer.from([0x61, 0xf1, 0x6f])), { reason: "not_utf8" });
   await assert.rejects(parseDocument("a.md", Buffer.from("\n\n")), { reason: "no_text" });
 });
@@ -68,6 +71,30 @@ test("Markdown blocks keep line ranges and code is not read as headings", async 
     { kind: "code", text: "~~~sh\n# comment\n\nrun\n~~~", lines: [6, 10] },
     { kind: "heading", level: 2, text: "Next", lines: [11, 11] },
     { kind: "text", text: "Last", lines: [12, 12] },
+  ]);
+});
+
+test("inline code with three backticks does not open a code block", async () => {
+  const blocks = await parseDocument("a.md", Buffer.from("```a``` inline\n\n# Title"));
+  assert.deepEqual(blocks.map((block) => block.kind), ["text", "heading"]);
+});
+
+test("Markdown headings drop closing hashes and stay fast on hostile input", async () => {
+  const heading = async (line: string) => (await parseDocument("a.md", Buffer.from(line)))[0]!;
+  assert.equal((await heading("## Title ##  ")).text, "Title");
+  assert.equal((await heading("# C#")).text, "C#");
+  const start = performance.now();
+  for (const filler of [" ", "#", " #"]) await heading(`# ${filler.repeat(20000)}a\u2028b`);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test("headings without text below are searchable", async () => {
+  const source = "# Contrato\n\n## 1. Sin subcontratación\n\n## 2. Plazo\n\nUn año.\n\n## 3. Sin garantía";
+  const chunks = chunkBlocks(await parseDocument("a.md", Buffer.from(source)));
+  assert.deepEqual(chunks.map(({ section, text }) => [section, text]), [
+    [["Contrato"], "1. Sin subcontratación"],
+    [["Contrato", "2. Plazo"], "Un año."],
+    [["Contrato"], "3. Sin garantía"],
   ]);
 });
 

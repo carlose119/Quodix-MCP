@@ -34,7 +34,13 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
 
   blocks.forEach((block, index) => {
     if (block.kind === "heading") {
+      const next = blocks[index + 1];
+      const isEmpty = !next || (next.kind === "heading" && next.level! <= block.level!);
       while (headings.length && headings.at(-1)!.level >= block.level!) headings.pop();
+      // A heading with nothing below would not be part of any chunk.
+      if (isEmpty) {
+        chunks.push({ section: headings.map((heading) => heading.text), firstBlock: index, lastBlock: index, text: block.text });
+      }
       headings.push({ level: block.level!, text: block.text });
       current = undefined;
       return;

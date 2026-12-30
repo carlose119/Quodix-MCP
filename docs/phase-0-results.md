@@ -1,6 +1,6 @@
 # Resultados de la Fase 0
 
-Fecha: 30 de diciembre de 2026. Estado: **decisión pendiente**.
+Fecha: 30 de diciembre de 2026. Estado: **recomendación aceptada**; los cambios están en el PRD v1.2.
 
 ## Recomendación
 

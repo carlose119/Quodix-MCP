@@ -4,7 +4,7 @@
 
 Verifiable evidence for AI agents, from your own documents.
 
-> **Status:** in definition. There is no installable version yet.
+> **Status:** early development. There is no installable version yet.
 
 Quodix will be an [MCP](https://modelcontextprotocol.io) server that runs on your computer. It will let agents such as Claude Code, Codex, Pi Agent or gentle-shell search a project's contracts, manuals and specifications, and check that every verbatim quote exists in the document.
 
@@ -30,8 +30,8 @@ Quodix will not send your documents to any service. The passages your agent rece
 
 | Phase | Content | Status |
 |---|---|---|
-| 0 | Validation and comparison with alternatives | In progress: comparison done, decision pending |
-| 1 | MVP | Pending |
+| 0 | Validation and comparison with alternatives | Done |
+| 1 | MVP | In progress |
 | 2 | Daily use | Pending |
 | 3 | Complex documents | Pending |
 

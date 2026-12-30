@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versión** | 1.1 |
+| **Versión** | 1.2 |
 | **Fecha** | 30 de diciembre de 2026 |
-| **Estado** | En definición (previo a la Fase 0) |
+| **Estado** | Fase 1 en curso |
 | **Licencia** | Apache-2.0 |
 | **Repositorio** | https://github.com/carlose119/Quodix-MCP |
 
@@ -45,7 +45,7 @@ Comparación basada en la documentación pública de cada proyecto, sin pruebas 
 | [pdfctx](https://github.com/StanislavV01/pdfctx) | Página y coordenadas por bloque; tools de navegación y citas; registro de lecturas |
 | [qmd](https://github.com/tobi/qmd) | Búsqueda híbrida local con reranking; MCP y CLI |
 
-La Fase 0 los compara con Quodix usando los mismos documentos. Si alguno ya cubre la necesidad, se evaluará contribuir o extenderlo antes de construir el MVP.
+La Fase 0 los comparó con un prototipo de Quodix usando los mismos documentos. Ninguno cubrió la necesidad completa, por lo que se decidió construir Quodix. Ver [resultados y límites](docs/phase-0-results.md).
 
 ## 2. Usuarios y casos de uso
 
@@ -69,7 +69,7 @@ Necesitan encontrar identificadores exactos, conservar tablas y bloques de códi
 
 ## 3. Objetivos y métricas
 
-Las metas son hipótesis hasta medirlas en la Fase 0. El equipo de referencia se documentará junto con los resultados.
+La Fase 0 dio una primera medición con pocas preguntas. Las metas se comprueban con el MVP, en el equipo descrito en los [resultados](docs/phase-0-results.md).
 
 | Objetivo | Métrica | Meta del MVP |
 |---|---|---|
@@ -77,7 +77,9 @@ Las metas son hipótesis hasta medirlas en la Fase 0. El equipo de referencia se
 | Integridad de citas | Citas alteradas que `kb_verify_quote` acepta como válidas | 0 en el conjunto de pruebas |
 | Ubicación de citas | Citas de PDF con la página correcta | ≥ 99 % |
 | Abstención | Preguntas sin respuesta clasificadas como `none` o `weak` | ≥ 85 % |
-| Latencia | Búsqueda p95 con 500 documentos y el modelo cargado, sin reranking | < 800 ms |
+| Falsas alarmas | Preguntas con respuesta clasificadas por error como `none` o `weak` | ≤ 15 % |
+| Latencia sin reranker | Búsqueda p95 con 500 documentos y los modelos cargados | < 800 ms |
+| Latencia con reranker | La misma búsqueda, con el reranker activo | < 3 s |
 | Adopción | Tiempo desde la instalación hasta la primera consulta, sin contar la descarga del modelo | < 5 min |
 | Compatibilidad | Agentes de nivel 1 probados de punta a punta (sección 6.4) | 5 de 5 |
 | Reindexación | Actualizar un archivo modificado de hasta 50 páginas con texto nativo | < 10 s |
@@ -125,14 +127,14 @@ Prioridades: **P0** es MVP, **P1** es Fase 2 y **P2** es Fase 3.
 |---|---|---|
 | RF-10 | P0 | Combinar búsqueda léxica (FTS5) y semántica mediante Reciprocal Rank Fusion. |
 | RF-11 | P0 | Encontrar identificadores exactos, como `E-4012`, `RF-12` o «cláusula 8.3». |
-| RF-12 | P0 | Clasificar la evidencia como `strong`, `weak` o `none`, con umbrales calibrados para cada modelo. |
+| RF-12 | P0 | Clasificar la evidencia como `strong`, `weak` o `none` según el puntaje del reranker, con umbrales calibrados, e informar que el nivel es orientativo. |
 | RF-13 | P0 | Informar en cada búsqueda si hay archivos ilegibles o pendientes que podrían afectar el resultado. |
 | RF-14 | P0 | Respetar un límite configurable de tokens por respuesta, sin cortar citas. |
 | RF-15 | P0 | Filtrar por carpeta y tipo de archivo. |
-| RF-16 | P1 | Reordenar los resultados con un modelo local opcional. |
+| RF-16 | P0 | Reordenar los resultados con un reranker local que se puede desactivar. Sin él, el nivel de evidencia es `unrated`. |
 | RF-17 | P1 | Filtrar por metadatos, como `cliente`, `vigente` o `versión`. |
 
-`none` significa «no se encontró evidencia en los archivos indexados», nunca «el dato no existe».
+El nivel de evidencia puede equivocarse: no reemplaza la lectura de las citas. `none` significa «no se encontró evidencia en los archivos indexados», nunca «el dato no existe».
 
 ### 5.3 Citas y verificación
 
@@ -241,6 +243,7 @@ Ejemplo de respuesta de `kb_search`:
   "knowledge_dirs": ["./docs/manuales", "./legal/contratos"],
   "retrieval": {
     "top_k": 6,
+    "rerank": true,
     "max_tokens_per_response": 3000
   },
   "history": {
@@ -298,12 +301,13 @@ flowchart LR
 |---|---|---|
 | Lenguaje | TypeScript sobre Node.js LTS | Un solo lenguaje y distribución sencilla por npm |
 | Protocolo | SDK oficial de MCP para TypeScript | Mantenido por el proyecto MCP |
-| PDF | LiteParse | Apache-2.0, coordenadas por texto y camino hacia OCR |
+| PDF | LiteParse, modo Markdown | Conservó todas las citas de la Fase 0; Apache-2.0 y coordenadas |
 | DOCX | mammoth | No requiere LibreOffice |
 | Almacenamiento | SQLite, FTS5 y `sqlite-vec` | Embebido, sin servicios externos |
-| Embeddings | `multilingual-e5-small` en ONNX, como candidato | Multilingüe, MIT y unos 118 millones de parámetros |
+| Embeddings | `multilingual-e5-small` en ONNX, 8 bits | Calidad similar a modelos más pesados, con menor costo; MIT |
+| Reranker | `bge-reranker-v2-m3` en ONNX, 8 bits | Mejor detección de preguntas sin respuesta en la Fase 0; Apache-2.0 |
 
-LiteParse y el modelo de embeddings se confirman en la Fase 0. `sqlite-vec` todavía es anterior a la versión 1.0, por lo que su acceso queda aislado en un módulo. La alternativa es LanceDB.
+`sqlite-vec` todavía es anterior a la versión 1.0, por lo que su acceso queda aislado en un módulo. La alternativa es LanceDB.
 
 ### 7.3 Compatibilidad con MCP
 
@@ -355,7 +359,7 @@ Una parte de las preguntas se reserva para la medición final y no se usa para a
 
 ## 10. Roadmap
 
-### Fase 0: validación
+### Fase 0: validación (terminada)
 
 - Crear el conjunto de pruebas.
 - Comparar parser, modelos de embeddings y alternativas existentes.
@@ -372,7 +376,7 @@ Una parte de las preguntas se reserva para la medición final y no se usa para a
 
 ### Fase 2: uso diario
 
-- Vigilancia de carpetas, metadatos y reranking local.
+- Vigilancia de carpetas y metadatos.
 - Vinculación automática de los agentes de nivel 2.
 - PDF con la cita resaltada e informes de evidencia.
 
@@ -402,7 +406,8 @@ Una parte de las preguntas se reserva para la medición final y no se usa para a
 | Usuarios principales: consultores, legales y desarrolladores | Tomada |
 | TypeScript | Tomada |
 | Open source con Apache-2.0 | Tomada |
-| Construir o extender una alternativa existente | Fase 0 |
-| Modelo de embeddings y parser de PDF | Fase 0 |
+| Construir Quodix en lugar de extender una alternativa | Tomada en la Fase 0 |
+| LiteParse, `multilingual-e5-small` y `bge-reranker-v2-m3` | Tomada en la Fase 0 |
+| Reranker en el MVP, con opción de desactivarlo | Tomada en la Fase 0 |
 | Agentes compatibles, por niveles (sección 6.4) | Tomada; se revisa con los resultados de las pruebas |
 | Disponibilidad de la marca «Quodix» | Pendiente; el nombre no figuraba en npm ni PyPI el 30 de diciembre de 2026 |

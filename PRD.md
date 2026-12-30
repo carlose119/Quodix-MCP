@@ -12,7 +12,7 @@
 
 ### Problema
 
-Los agentes de IA (Claude Code, Codex, Pi Agent, gentle-shell y otros) razonan bien, pero no tienen un acceso confiable a la documentación de un proyecto: contratos, manuales, especificaciones o normativas. Pegar documentos a mano satura la ventana de contexto y cuesta tokens. Además, cuando el agente cita, el usuario no tiene una forma rápida de saber si la cita es real.
+Los agentes de IA (Claude Code, Codex, Pi Agent, gentle-shell, Claude Desktop y otros) razonan bien, pero no tienen un acceso confiable a la documentación de un proyecto: contratos, manuales, especificaciones o normativas. Pegar documentos a mano satura la ventana de contexto y cuesta tokens. Además, cuando el agente cita, el usuario no tiene una forma rápida de saber si la cita es real.
 
 ### Solución
 
@@ -79,7 +79,7 @@ Las metas son hipótesis hasta medirlas en la Fase 0. El equipo de referencia se
 | Abstención | Preguntas sin respuesta clasificadas como `none` o `weak` | ≥ 85 % |
 | Latencia | Búsqueda p95 con 500 documentos y el modelo cargado, sin reranking | < 800 ms |
 | Adopción | Tiempo desde la instalación hasta la primera consulta, sin contar la descarga del modelo | < 5 min |
-| Compatibilidad | Clientes MCP probados de punta a punta | ≥ 3 |
+| Compatibilidad | Agentes de nivel 1 probados de punta a punta (sección 6.4) | 5 de 5 |
 | Reindexación | Actualizar un archivo modificado de hasta 50 páginas con texto nativo | < 10 s |
 
 Los resultados de recuperación y abstención se informan por separado para el perfil legal y el técnico, para que el promedio no oculte un mal resultado en uno de ellos.
@@ -171,10 +171,12 @@ El servidor solo ve la consulta que envía el agente, que puede diferir de la pr
 | ID | Prioridad | Requisito |
 |---|---|---|
 | RF-40 | P0 | Instalar globalmente o como dependencia del proyecto. |
-| RF-41 | P0 | Vincular agentes con `quodix link`, mostrando el cambio antes de aplicarlo y guardando un respaldo. |
+| RF-41 | P0 | Vincular los agentes de nivel 1 con `quodix link`, mostrando el cambio antes de aplicarlo y guardando un respaldo. |
 | RF-42 | P0 | Probar búsquedas sin usar un LLM. |
 | RF-43 | P0 | Diagnosticar modelo, índice, permisos, archivos ilegibles y vínculo con el agente. |
 | RF-44 | P0 | Medir la calidad con preguntas y evidencia esperada definidas por el usuario. |
+| RF-45 | P0 | Mostrar con `quodix link --print` la configuración MCP para vincular a mano cualquier otro cliente. |
+| RF-46 | P1 | Vincular los agentes de nivel 2 con `quodix link`. |
 
 ## 6. Interfaz
 
@@ -219,7 +221,8 @@ Ejemplo de respuesta de `kb_search`:
 | Comando | Función |
 |---|---|
 | `quodix init --dir ./documentos` | Crear la configuración |
-| `quodix link claude-code` | Vincular un agente |
+| `quodix link <agente>` | Vincular un agente, por ejemplo `gentle-shell` |
+| `quodix link --print` | Mostrar la configuración para vincular a mano |
 | `quodix sync [--rebuild]` | Sincronizar o reconstruir el índice |
 | `quodix search "plazo de preaviso"` | Ver la evidencia que recibiría el agente |
 | `quodix verify "texto citado"` | Verificar una cita |
@@ -246,6 +249,19 @@ Ejemplo de respuesta de `kb_search`:
   }
 }
 ```
+
+### 6.4 Agentes compatibles
+
+| Nivel | Agentes | Compromiso |
+|---|---|---|
+| 1 | Claude Code, Codex, Pi Agent, gentle-shell y Claude Desktop | `quodix link` y pruebas de punta a punta en el MVP |
+| 2 | OpenCode, Gemini CLI, Cursor y GitHub Copilot en VS Code | Guía de configuración manual en el MVP; `quodix link` en la Fase 2 |
+| 3 | Cualquier otro cliente MCP con `stdio` | Configuración genérica, sin pruebas específicas |
+
+- Claude Desktop está en el nivel 1 porque permite usar Quodix sin terminal, algo importante para consultores y profesionales legales.
+- gentle-shell usa el soporte MCP de Pi, pero puede tener su propia carpeta de configuración. Por eso se vincula y se prueba por separado.
+- Pi y gentle-shell leen la configuración MCP del proyecto solo si el usuario marcó el proyecto como confiable. `quodix link` debe avisarlo.
+- Un agente sube de nivel cuando cumple el compromiso correspondiente, no antes.
 
 ## 7. Arquitectura
 
@@ -350,13 +366,14 @@ Una parte de las preguntas se reserva para la medición final y no se usa para a
 ### Fase 1: MVP
 
 - Requisitos P0.
-- Guía de inicio y pruebas con al menos tres clientes MCP.
+- Guía de inicio, pruebas con los agentes de nivel 1 y guías para los de nivel 2.
 
 **Criterio de salida:** metas de la sección 3 cumplidas, o ajustadas con una justificación documentada.
 
 ### Fase 2: uso diario
 
 - Vigilancia de carpetas, metadatos y reranking local.
+- Vinculación automática de los agentes de nivel 2.
 - PDF con la cita resaltada e informes de evidencia.
 
 ### Fase 3: documentos complejos
@@ -387,5 +404,5 @@ Una parte de las preguntas se reserva para la medición final y no se usa para a
 | Open source con Apache-2.0 | Tomada |
 | Construir o extender una alternativa existente | Fase 0 |
 | Modelo de embeddings y parser de PDF | Fase 0 |
-| Clientes MCP con soporte oficial en el MVP | Pendiente; propuesta: Claude Code, Codex y Pi Agent |
+| Agentes compatibles, por niveles (sección 6.4) | Tomada; se revisa con los resultados de las pruebas |
 | Disponibilidad de la marca «Quodix» | Pendiente; el nombre no figuraba en npm ni PyPI el 30 de diciembre de 2026 |

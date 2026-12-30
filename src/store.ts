@@ -5,6 +5,17 @@ import * as sqliteVec from "sqlite-vec";
 import type { Chunk } from "./chunk.ts";
 import type { Block, UnreadableReason } from "./parse.ts";
 
+/** Increase it whenever a table of the index changes. */
+const INDEX_VERSION = 1;
+
+const DROP_INDEX = `
+  DROP TABLE IF EXISTS blocks;
+  DROP TABLE IF EXISTS chunks;
+  DROP TABLE IF EXISTS documents;
+  DROP TABLE IF EXISTS chunks_fts;
+  DROP TABLE IF EXISTS chunks_vec;
+`;
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS documents (
     id INTEGER PRIMARY KEY,
@@ -90,11 +101,23 @@ export class Store {
     this.db.pragma("foreign_keys = ON");
     // Overwrites deleted text, which would otherwise stay in the file.
     this.db.pragma("secure_delete = ON");
-    this.db.exec(SCHEMA);
+    if (this.version() !== INDEX_VERSION) {
+      this.db.transaction(() => {
+        // Another process may have updated it while this one waited.
+        if (this.version() === INDEX_VERSION) return;
+        // The next sync fills the index again from the documents.
+        this.db.exec(DROP_INDEX + SCHEMA);
+        this.db.pragma(`user_version = ${INDEX_VERSION}`);
+      }).immediate();
+    }
     // The setting is stored in the file. Writing it again would make readers wait for writers.
     if (!this.db.prepare("SELECT 1 FROM chunks_fts_config WHERE k = 'secure-delete'").get()) {
       this.db.exec("INSERT INTO chunks_fts (chunks_fts, rank) VALUES ('secure-delete', 1)");
     }
+  }
+
+  private version(): number {
+    return this.db.pragma("user_version", { simple: true }) as number;
   }
 
   documents(): StoredDocument[] {

@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,7 +14,7 @@ import { print } from "./terminal.ts";
 export interface AgentLink {
   /** Name used in "quodix link <agent>". */
   agent: string;
-  /** Undefined when the entry can work. */
+  /** Undefined when the entry can work. Otherwise, it says how to fix it. */
   problem?: string;
 }
 
@@ -25,6 +27,8 @@ type Servers = Record<string, unknown>;
 
 interface Agent {
   file: (project: Project) => string;
+  /** The file is in the project, so a cloned repository may have prepared it. */
+  inProject?: boolean;
   readServers: (text: string, project: Project) => Servers;
   notes: string[];
 }
@@ -33,6 +37,7 @@ const LOCAL_PATHS = "The file has paths of this computer: do not commit it, nor 
 
 const PI: Agent = {
   file: (project) => join(project.root, ".pi", "mcp.json"),
+  inProject: true,
   readServers: readJsonServers,
   notes: [
     "Pi and gentle-shell read this file only if you have marked the project as trusted.",
@@ -52,6 +57,7 @@ const AGENTS: Record<string, Agent> = {
   },
   codex: {
     file: (project) => join(project.root, ".codex", "config.toml"),
+    inProject: true,
     readServers: readTomlServers,
     notes: ["Codex reads this file only if you have marked the project as trusted.", LOCAL_PATHS],
   },
@@ -88,12 +94,22 @@ function claudeKey(root: string): string {
   if (statSync(git).isFile()) {
     const gitDir = resolve(folder, readFileSync(git, "utf8").replace("gitdir:", "").trim());
     // Only worktrees have this file. A submodule is a repository of its own.
-    if (existsSync(join(gitDir, "commondir"))) {
+    if (!isNetworkPath(gitDir) && existsSync(join(gitDir, "commondir"))) {
       const common = resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim());
       folder = basename(common) === ".git" ? dirname(common) : common;
     }
   }
   return folder.replaceAll("\\", "/");
+}
+
+/** On Windows, opening one of these paths sends the user's credentials to its server. */
+const isNetworkPath = (path: string): boolean => process.platform === "win32" && /^[\\/]{2}/.test(path);
+
+/** Otherwise a cloned repository could make Quodix copy or change a private file of the user. */
+function rejectLinks(file: string): void {
+  for (const path of [dirname(file), file]) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${path} is a symbolic link`);
+  }
 }
 
 function readText(file: string): string | undefined {
@@ -216,10 +232,11 @@ function parseToml(text: string): TomlLine[] {
 }
 
 function readTomlServers(text: string): Servers {
-  const servers: Record<string, Record<string, unknown>> = {};
+  // Without a prototype, because the names come from a file and could be "__proto__".
+  const servers: Record<string, Record<string, unknown>> = Object.create(null);
   for (const { table, key, value } of parseToml(text)) {
     const [section, name, field, ...rest] = [...table, ...(key ?? [])];
-    if (section === "mcp_servers" && name !== undefined && key && field !== undefined && !rest.length) (servers[name] ??= {})[field] = value;
+    if (section === "mcp_servers" && name !== undefined && key && field !== undefined && !rest.length) (servers[name] ??= Object.create(null))[field] = value;
   }
   return servers;
 }
@@ -252,6 +269,21 @@ function editToml(text: string, name: string, server: Server): string {
     .reduce((result, { start, end, value }) => result.slice(0, start) + value + result.slice(end), text);
 }
 
+/** The settings of an entry that Quodix does not write, such as the environment. They stay active after a change. */
+function otherSettings(agent: string, text: string, name: string): string[] {
+  if (agent !== "codex") {
+    const server = asObject(readJsonServers(text)[name] ?? {}, name);
+    return Object.entries(server).flatMap(([key, value]) =>
+      key === "command" || key === "args" ? [] : [`${key} = ${JSON.stringify(value)}`]);
+  }
+  return parseToml(text).flatMap(({ table, key, valueStart, end }) => {
+    const [section, server, ...setting] = [...table, ...(key ?? [])];
+    const path = setting.join(".");
+    if (!key || section !== "mcp_servers" || server !== name || path === "command" || path === "args") return [];
+    return [`${path} = ${text.slice(valueStart, end)}`];
+  });
+}
+
 function serverFor(project: Project, command = "node"): Server {
   // Not the npm command: on Windows it is a .cmd file, which some agents cannot start.
   const cli = join(dirname(fileURLToPath(import.meta.url)), `cli${extname(import.meta.url)}`);
@@ -272,7 +304,8 @@ function linkedProject({ args }: Server): string | undefined {
 
 function isFor(project: Project, server: Server): boolean {
   const path = linkedProject(server);
-  if (path === undefined) return true;
+  if (path === undefined || path === project.root) return true;
+  if (isNetworkPath(path)) return false;
   try {
     return realpathSync.native(path) === project.root;
   } catch {
@@ -294,19 +327,23 @@ function serverName(agent: string, project: Project, servers: Servers): string {
 
 /** Agents whose configuration has an entry for this project. "problem" explains an entry that cannot work. */
 export function findLinks(project: Project): AgentLink[] {
-  return Object.entries(AGENTS).flatMap(([agent, { file, readServers }]) => {
+  return Object.entries(AGENTS).flatMap(([agent, { file: locate, readServers, inProject }]) => {
+    const file = locate(project);
+    const again = `Run "quodix link ${agent}" again.`;
     try {
-      const text = readText(file(project));
+      if (inProject) rejectLinks(file);
+      const text = readText(file);
       const servers = text === undefined ? {} : readServers(text, project);
       const server = asServer(servers[serverName(agent, project, servers)]);
       if (!server) return [];
-      if (!isFor(project, server)) return [{ agent, problem: `it is connected to another project: ${linkedProject(server)}` }];
-      const missing = [server.command, ...server.args.slice(0, Math.max(0, server.args.indexOf("serve")))]
-        .find((path) => isAbsolute(path) && !existsSync(path));
-      return [missing === undefined ? { agent } : { agent, problem: `it uses a file that no longer exists: ${missing}` }];
-    } catch {
-      // The file is broken or cannot be read, so the agent has no usable entry.
-      return [];
+      const paths = [server.command, ...server.args.slice(0, Math.max(0, server.args.indexOf("serve")))];
+      const network = [...paths, linkedProject(server) ?? ""].find((path) => path !== project.root && isNetworkPath(path));
+      if (network) return [{ agent, problem: `it uses a network path, which was not opened: ${network}. ${again}` }];
+      if (!isFor(project, server)) return [{ agent, problem: `it is connected to another project: ${linkedProject(server)}. ${again}` }];
+      const missing = paths.find((path) => isAbsolute(path) && !existsSync(path));
+      return [missing === undefined ? { agent } : { agent, problem: `it uses a file that no longer exists: ${missing}. ${again}` }];
+    } catch (error) {
+      return [{ agent, problem: `${file} cannot be read: ${(error as Error).message}. Fix the file by hand.` }];
     }
   });
 }
@@ -322,17 +359,25 @@ function findClaude(): string {
   return found;
 }
 
+/** cmd.exe would change these paths, even between quotes. */
+function checkClaudeCommands(claude: string, commands: string[][]): void {
+  if (claude.endsWith(".cmd") && [claude, ...commands.flat()].some((word) => word.includes("%"))) {
+    throw new UserError("Claude Code cannot be run from here because a path contains %. Run the commands shown above yourself.");
+  }
+}
+
 function runClaude(claude: string, args: string[], cwd: string): void {
+  // Otherwise claude.cmd could run a "node" prepared in the folder of the project.
+  const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" };
   let result;
   if (claude.endsWith(".cmd")) {
     // Node cannot run .cmd files without cmd.exe. Between quotes, it only gives a meaning to %, and paths cannot have quotes.
     const line = [claude, ...args].map((word) => `"${word}"`).join(" ");
-    if (line.includes("%")) throw new UserError("Claude Code cannot be run from here because a path contains %. Run the command shown above yourself.");
     result = spawnSync(process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe", ["/d", "/v:off", "/s", "/c", `"${line}"`], {
-      cwd, stdio: "inherit", windowsVerbatimArguments: true,
+      cwd, env, stdio: "inherit", windowsVerbatimArguments: true,
     });
   } else {
-    result = spawnSync(claude, args, { cwd, stdio: "inherit" });
+    result = spawnSync(claude, args, { cwd, env, stdio: "inherit" });
   }
   if (result.status !== 0) {
     throw new UserError(`Claude Code could not apply the change: ${result.error?.message ?? `"claude ${args.slice(0, 2).join(" ")}" failed`}`);
@@ -340,15 +385,31 @@ function runClaude(claude: string, args: string[], cwd: string): void {
 }
 
 /** Never replaces an older backup. */
-function backUp(file: string): void {
+function backUp(file: string): string {
   for (let number = 1; ; number++) {
     const backup = `${file}.quodix-backup${number === 1 ? "" : `-${number}`}`;
     try {
       copyFileSync(file, backup, constants.COPYFILE_EXCL);
-      return print(`Backup: ${backup}`);
+      print(`Backup: ${backup}`);
+      return backup;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
+  }
+}
+
+/** An interrupted write must not leave the agent with half a file. */
+function replaceFile(file: string, content: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  // The file of the user may be a link to the folder where they keep their settings.
+  const target = existsSync(file) ? realpathSync(file) : file;
+  const temporary = `${target}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporary, content, { flag: "wx", mode: existsSync(target) ? statSync(target).mode : 0o600 });
+    renameSync(temporary, target);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
   }
 }
 
@@ -378,21 +439,26 @@ export async function runLink(args: string[]): Promise<void> {
   if (rest.length) throw new UserError("Link one agent at a time");
   if (!Object.hasOwn(AGENTS, name)) throw new UserError(`Unknown agent: ${name}. Use ${AGENT_NAMES}`);
 
-  const { file: locate, readServers, notes } = AGENTS[name]!;
+  const { file: locate, readServers, notes, inProject } = AGENTS[name]!;
   const file = locate(project);
   const server = serverFor(project, name === "claude-desktop" ? process.execPath : undefined);
   let before: string | undefined;
   let after = "";
   let entry: string;
   let current: unknown;
+  let kept: string[] = [];
   try {
+    if (inProject) rejectLinks(file);
     before = readText(file);
     const servers = before === undefined ? {} : readServers(before, project);
     entry = serverName(name, project, servers);
     current = servers[entry];
+    // Claude Code replaces the complete entry.
+    if (before !== undefined && name !== "claude-code") kept = otherSettings(name, before, entry);
     const { command, args } = asServer(current) ?? {};
     if (JSON.stringify({ command, args }) === JSON.stringify(server)) {
       print(`${name} is already connected to this project in ${file}`);
+      if (kept.length) print(`The entry has other settings, check them:\n  ${kept.join("\n  ")}`);
       return;
     }
     if (name === "codex") after = editToml(before ?? "", entry, server);
@@ -416,6 +482,8 @@ export async function runLink(args: string[]): Promise<void> {
   }
   const old = asServer(current);
   if (old) print(`It replaces: ${commandLine([old.command, ...old.args])}`);
+  if (kept.length) print(`It keeps these settings, check them:\n  ${kept.join("\n  ")}`);
+  if (claude) checkClaudeCommands(claude, commands);
   notes.forEach(print);
 
   if (!values.yes) {
@@ -428,13 +496,17 @@ export async function runLink(args: string[]): Promise<void> {
   try {
     // The agent may have written to it during the question.
     if (readText(file) !== before) throw new UserError(`${file} has just changed. Nothing was changed. Run the command again.`);
-    if (before !== undefined) backUp(file);
+    const backup = before === undefined ? undefined : backUp(file);
     if (claude) {
-      for (const words of commands) runClaude(claude, words, project.root);
-    } else {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, after);
-    }
+      commands.forEach((words, index) => {
+        try {
+          runClaude(claude, words, project.root);
+        } catch (error) {
+          if (!index) throw error;
+          throw new UserError(`${(error as Error).message}. The previous entry was removed. You can recover it from ${backup}`);
+        }
+      });
+    } else replaceFile(file, after);
   } catch (error) {
     if (error instanceof UserError) throw error;
     throw new UserError(`${file} could not be changed: ${(error as Error).message}`);

@@ -77,7 +77,7 @@ questions:
 `);
   assert.deepEqual(withoutTimes(run("eval", "questions.yaml")), {
     status: 0,
-    stderr: "",
+    stderr: "Ignored fields: split\n",
     stdout: `All questions
   Evidence found: 2 of 5 (40%). Not found: L-02, T-02, T-03
   False alarms, with an answer but rated weak or none: 1 of 5 (20%): T-03
@@ -100,7 +100,7 @@ Search time: p50 N ms, p95 N ms
   configure(false);
   assert.deepEqual(withoutTimes(run("eval", "questions.yaml")), {
     status: 0,
-    stderr: "",
+    stderr: "Ignored fields: split\n",
     stdout: `All questions
   Evidence found: 2 of 5 (40%). Not found: L-02, T-02, T-03
 

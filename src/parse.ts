@@ -18,7 +18,7 @@ export interface Block {
   lines?: [number, number];
 }
 
-export type UnreadableReason = "encrypted" | "corrupt" | "no_text" | "not_utf8";
+export type UnreadableReason = "encrypted" | "corrupt" | "no_text" | "not_utf8" | "too_large";
 
 export class UnreadableError extends Error {
   constructor(readonly reason: UnreadableReason, options?: ErrorOptions) {
@@ -110,10 +110,28 @@ const wordText = (node: WordNode): string => {
 /** Word stores protected files as an OLE container with this stream, not as a ZIP file. */
 const ENCRYPTED_STREAM = Buffer.from("EncryptedPackage", "utf16le");
 
+/** Text documents are far below it. A small file could otherwise expand until the memory runs out. */
+const MAX_DOCX_BYTES = 200 * 1024 * 1024;
+
+/** Adds the expanded sizes in the directory at the end of a ZIP file. */
+function expandedSize(zip: Buffer): number {
+  const end = zip.lastIndexOf(Buffer.from("PK\x05\x06"));
+  if (end < 0 || end + 22 > zip.length) throw new UnreadableError("corrupt");
+  let total = 0;
+  let at = zip.readUInt32LE(end + 16);
+  for (let entry = zip.readUInt16LE(end + 10); entry > 0; entry--) {
+    if (at + 46 > zip.length || zip.readUInt32LE(at) !== 0x02014b50) throw new UnreadableError("corrupt");
+    total += zip.readUInt32LE(at + 24);
+    at += 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return total;
+}
+
 async function parseDocx(data: Buffer): Promise<Block[]> {
   if (data.subarray(0, 4).equals(Buffer.from("d0cf11e0", "hex")) && data.includes(ENCRYPTED_STREAM)) {
     throw new UnreadableError("encrypted");
   }
+  if (expandedSize(data) > MAX_DOCX_BYTES) throw new UnreadableError("too_large");
   let body: WordNode[] = [];
   const transformDocument = (document: WordNode) => {
     body = document.children ?? [];

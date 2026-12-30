@@ -60,6 +60,13 @@ test("folders outside the project are rejected", (t) => {
   assert.deepEqual(run("sync"), { status: 1, stdout: "", stderr: "Folder is outside the project: linked\n" });
 });
 
+test("a network folder in the configuration is rejected without opening it", { skip: process.platform !== "win32" }, (t) => {
+  const { write, run } = createProject(t);
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["\\\\192.0.2.1\\share"] }));
+  // Opening it would say that it was not found.
+  assert.equal(run("sync").stderr, "Folder is outside the project: \\\\192.0.2.1\\share\n");
+});
+
 test("symbolic links inside a folder are skipped and reported", (t) => {
   const { base, root, run } = createProject(t, { "docs/a.md": "a" });
   mkdirSync(join(base, "secret"));

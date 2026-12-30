@@ -47,6 +47,7 @@ const REASONS = {
   corrupt: "damaged or not a valid file",
   no_text: "no text; it may be a scan",
   not_utf8: "not UTF-8 text",
+  too_large: "too large",
 };
 
 function init(args: string[]): void {

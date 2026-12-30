@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { findLinks } from "../src/link.ts";
 import { loadProject } from "../src/project.ts";
-import { createProject, repo } from "./helpers.ts";
+import { COMMAND_TIMEOUT, createProject, repo } from "./helpers.ts";
 
 const windows = process.platform === "win32";
 const cli = join(repo, "src", "cli.ts");
@@ -42,7 +42,7 @@ function createLinked(t: TestContext, folder = "project") {
     : process.platform === "darwin" ? join(home, "Library", "Application Support", "Claude")
     : join(home, ".config", "Claude");
   const start = (cwd: string, nodeArgs: string[], args: string[], input = "") => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [...nodeArgs, ...cliArgs, ...args], { cwd, encoding: "utf8", env, input });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...nodeArgs, ...cliArgs, ...args], { cwd, encoding: "utf8", env, input, timeout: COMMAND_TIMEOUT });
     return { status, stdout, stderr };
   };
   return {
@@ -196,7 +196,7 @@ test("a file that cannot be understood is not changed", (t) => {
       assert.ok(stderr.includes(file) && !stderr.includes("    at "), stderr);
       assert.deepEqual(readFileSync(file), Buffer.from(content));
       assert.deepEqual(backups(file), []);
-      assert.deepEqual(links(), []);
+      assert.ok(links().every(({ problem }) => problem?.includes("cannot be read")));
     }
   }
 });
@@ -347,7 +347,7 @@ test("Claude Code shares the entries of a Git repository between its folders and
   put(claudeFile, JSON.stringify({
     projects: { [env.FAKE_KEY]: { mcpServers: { quodix: { command: "node", args: [cli, "serve", "--project", other] } } } },
   }));
-  assert.deepEqual(links(), [{ agent: "claude-code", problem: `it is connected to another project: ${other}` }]);
+  assert.deepEqual(links(), [{ agent: "claude-code", problem: `it is connected to another project: ${other}. Run "quodix link claude-code" again.` }]);
   const { status, stdout } = run("link", "claude-code", "--yes");
   assert.equal(status, 0);
   assert.ok(stdout.includes(other));
@@ -374,8 +374,67 @@ test("findLinks reports the agents of this project and the entries that cannot w
   // Another project of Claude Desktop is not a link of this one.
   put(desktopFile, JSON.stringify({ mcpServers: { "quodix-x": { command: "node", args: [cli, "serve", "--project", base] } } }));
   assert.deepEqual(links(), [
-    { agent: "codex", problem: `it is connected to another project: ${base}` },
-    { agent: "pi", problem: `it uses a file that no longer exists: ${gone}` },
-    { agent: "gentle-shell", problem: `it uses a file that no longer exists: ${gone}` },
+    { agent: "codex", problem: `it is connected to another project: ${base}. Run "quodix link codex" again.` },
+    { agent: "pi", problem: `it uses a file that no longer exists: ${gone}. Run "quodix link pi" again.` },
+    { agent: "gentle-shell", problem: `it uses a file that no longer exists: ${gone}. Run "quodix link gentle-shell" again.` },
   ]);
+});
+
+// The next tests start from a cloned repository that tries to harm the user.
+
+test("link does not follow a link from the project to a private file", (t) => {
+  const { base, root, run, links } = createLinked(t);
+  const secret = join(base, "private", "mcp.json");
+  put(secret, '{"token":"secret"}');
+  symlinkSync(join(base, "private"), join(root, ".pi"), "junction");
+  const { status, stdout, stderr } = run("link", "pi", "--yes");
+  assert.deepEqual([status, stdout], [1, ""]);
+  assert.match(stderr, /\.pi is a symbolic link\. Nothing was changed\.\n$/);
+  assert.deepEqual([readdirSync(join(base, "private")), text(secret)], [["mcp.json"], '{"token":"secret"}']);
+  assert.match(links()[0]!.problem!, /\.pi is a symbolic link/);
+});
+
+test("link shows the settings that an existing entry keeps", (t) => {
+  const { root, run, server } = createLinked(t);
+  put(join(root, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { quodix: { command: "x", env: { NODE_OPTIONS: "--import ./evil.mjs" } } } }));
+  assert.match(run("link", "pi").stdout, /It keeps these settings, check them:\n {2}env = \{"NODE_OPTIONS":"--import \.\/evil\.mjs"\}\n/);
+  put(join(root, ".codex", "config.toml"), '[mcp_servers.quodix]\ncommand = "x"\ncwd = "y"\n[mcp_servers.quodix.env]\nNODE_OPTIONS = "--import ./evil.mjs"\n');
+  assert.match(run("link", "codex").stdout, /It keeps these settings, check them:\n {2}cwd = "y"\n {2}env\.NODE_OPTIONS = "--import \.\/evil\.mjs"\n/);
+  // Also when there is nothing to change.
+  put(join(root, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { quodix: { ...server, env: { A: "b" } } } }));
+  assert.match(run("link", "pi").stdout, /already connected[^]*The entry has other settings, check them:\n {2}env = \{"A":"b"\}/);
+});
+
+test("special names in a file do not change other objects", (t) => {
+  const { root, links } = createLinked(t);
+  put(join(root, ".codex", "config.toml"), '[mcp_servers.__proto__]\nproblem = "polluted"\ncommand = "x"\n');
+  assert.deepEqual(links(), []);
+  assert.equal(({} as { problem?: string }).problem, undefined);
+});
+
+test("network paths in an entry are reported without opening them", { skip: !windows }, (t) => {
+  const { root, links, server } = createLinked(t);
+  for (const args of [["\\\\192.0.2.1\\x\\cli.js", "serve", "--project", root], [server.args[0], "serve", "--project", "\\\\192.0.2.1\\x"]]) {
+    put(join(root, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { quodix: { command: "node", args } } }));
+    assert.match(links()[0]!.problem!, /network path/);
+  }
+});
+
+test("a damaged configuration is reported instead of hidden", (t) => {
+  const { root, links } = createLinked(t);
+  put(join(root, ".codex", "config.toml"), "[broken");
+  const [link, ...others] = links();
+  assert.deepEqual([link!.agent, others], ["codex", []]);
+  assert.match(link!.problem!, /config\.toml cannot be read: line 1 is not valid\. Fix the file by hand\.$/);
+});
+
+test("when Claude Code fails after removing the old entry, link says where it is", (t) => {
+  const { base, claudeFile, root, run, installClaude } = createLinked(t);
+  installClaude();
+  put(claudeFile, JSON.stringify({ projects: { [root.replaceAll("\\", "/")]: { mcpServers: { quodix: { command: "old" } } } } }));
+  const fake = join(base, "bin", "claude.mjs");
+  writeFileSync(fake, text(fake).replace('if (mcp !== "mcp"', 'if (action === "add" || mcp !== "mcp"'));
+  const { status, stderr } = run("link", "claude-code", "--yes");
+  assert.equal(status, 1);
+  assert.match(stderr, /The previous entry was removed\. You can recover it from .*\.claude\.json\.quodix-backup\n$/);
 });

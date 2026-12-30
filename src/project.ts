@@ -25,9 +25,11 @@ export const isInside = (root: string, path: string): boolean => {
 
 function resolveFolder(root: string, dir: string): string {
   const path = resolve(root, dir);
+  // Before touching it: on Windows, opening a network path sends the user's credentials to its server.
+  if (!isInside(root, path)) throw new UserError(`Folder is outside the project: ${dir}`);
   if (!existsSync(path) || !statSync(path).isDirectory()) throw new UserError(`Folder not found: ${dir}`);
   const real = realpathSync.native(path);
-  // A cloned repository must not be able to index folders outside itself.
+  // A link must not lead outside either. A cloned repository could index private folders with it.
   if (!isInside(root, real)) throw new UserError(`Folder is outside the project: ${dir}`);
   return real;
 }

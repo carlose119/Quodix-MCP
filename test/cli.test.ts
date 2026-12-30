@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { corpus, createProject } from "./helpers.ts";
+import { corpus, createProject, denyAccess } from "./helpers.ts";
 
 const ok = (stdout: string, stderr = "") => ({ status: 0, stdout, stderr });
 
@@ -84,14 +83,41 @@ test("a file that cannot be opened keeps its indexed version", { skip: process.g
   run("init", "--dir", "docs");
   run("sync");
   const file = join(root, "docs", "a.md");
-  if (process.platform === "win32") execFileSync("icacls", [file, "/deny", "*S-1-1-0:(RD)"]);
-  else chmodSync(file, 0);
+  const restore = denyAccess(file);
   const blocked = run("sync", "--rebuild");
   assert.deepEqual([blocked.status, blocked.stdout], [1, "0 added, 1 updated, 0 removed, 0 unchanged\n"]);
   assert.match(blocked.stderr, /^Failed: docs\/a\.md \(E(PERM|ACCES)/);
-  if (process.platform === "win32") execFileSync("icacls", [file, "/remove:d", "*S-1-1-0"]);
-  else chmodSync(file, 0o644);
+  restore();
   assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 2 unchanged\n"));
+});
+
+test("a folder that cannot be listed keeps its indexed documents", { skip: process.getuid?.() === 0 }, (t) => {
+  const { root, write, run } = createProject(t, { "docs/a.md": "a", "docs/private/b.md": "b" });
+  run("init", "--dir", "docs");
+  run("sync");
+  write("docs/c.md", "c");
+  const restore = denyAccess(join(root, "docs", "private"));
+  const blocked = run("sync");
+  restore();
+  assert.deepEqual([blocked.status, blocked.stdout], [1, "1 added, 0 updated, 0 removed, 1 unchanged\n"]);
+  assert.match(blocked.stderr, /^Failed: docs\/private \(E(PERM|ACCES)/);
+  assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 3 unchanged\n"));
+});
+
+test("an unexpected parser error affects only its file and is retried", (t) => {
+  // PDFium rejects unknown security handlers with an error that is neither "invalid" nor "password".
+  const pdf = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj
+3 0 obj<</Filter/Unknown/V 1/R 2/O(x)/U(x)/P 0>>endobj
+trailer<</Root 1 0 R/Encrypt 3 0 R/ID[(a)(a)]>>
+%%EOF`;
+  const { run } = createProject(t, { "docs/a.pdf": pdf, "docs/b.md": "b" });
+  run("init", "--dir", "docs");
+  const first = run("sync");
+  assert.deepEqual([first.status, first.stdout], [1, "1 added, 0 updated, 0 removed, 0 unchanged\n"]);
+  assert.match(first.stderr, /^Failed: docs\/a\.pdf \(.+\)\n$/);
+  assert.equal(run("sync").stderr, first.stderr);
 });
 
 test("wrong usage explains the problem", (t) => {

@@ -54,8 +54,11 @@ async function parsePdf(data: Buffer): Promise<Block[]> {
   try {
     result = await parser.parse(data);
   } catch (error) {
-    const encrypted = /password/i.test(String((error as Error).message));
-    throw new UnreadableError(encrypted ? "encrypted" : "corrupt", { cause: error });
+    const message = String((error as Error).message);
+    if (/password/i.test(message)) throw new UnreadableError("encrypted", { cause: error });
+    if (/invalid pdf/i.test(message)) throw new UnreadableError("corrupt", { cause: error });
+    // Anything else may not be the file's fault, so it is not recorded as unreadable.
+    throw error;
   }
   return result.pages.flatMap((page) =>
     (page.blocks ?? []).flatMap((block): Block[] => {
@@ -91,7 +94,13 @@ const wordText = (node: WordNode): string => {
   return (node.children ?? []).map(wordText).join(node.type === "tableCell" ? "\n" : "");
 };
 
+/** Word stores protected files as an OLE container with this stream, not as a ZIP file. */
+const ENCRYPTED_STREAM = Buffer.from("EncryptedPackage", "utf16le");
+
 async function parseDocx(data: Buffer): Promise<Block[]> {
+  if (data.subarray(0, 4).equals(Buffer.from("d0cf11e0", "hex")) && data.includes(ENCRYPTED_STREAM)) {
+    throw new UnreadableError("encrypted");
+  }
   let body: WordNode[] = [];
   const transformDocument = (document: WordNode) => {
     body = document.children ?? [];
@@ -121,6 +130,18 @@ async function parseDocx(data: Buffer): Promise<Block[]> {
   return blocks;
 }
 
+/** Returns nothing when the line is not a heading. Avoids backtracking, because files are untrusted. */
+function parseHeading(line: string): { level: number; text: string } | undefined {
+  const marker = line.match(/^ {0,3}(#{1,6})(?=\s)/);
+  if (!marker) return undefined;
+  const text = line.slice(marker[0].length).trim();
+  let end = text.length;
+  while (text[end - 1] === "#") end--;
+  const closed = end < text.length && (end === 0 || /\s/.test(text[end - 1]!));
+  const title = closed ? text.slice(0, end).trimEnd() : text;
+  return title ? { level: marker[1]!.length, text: title } : undefined;
+}
+
 function parseLines(data: Buffer, markdown: boolean): Block[] {
   let source: string;
   try {
@@ -142,14 +163,14 @@ function parseLines(data: Buffer, markdown: boolean): Block[] {
       if (line.trim().startsWith(open.fence) && !line.trim().slice(open.fence.length).replaceAll(open.fence[0]!, "")) close(number);
       return;
     }
-    const fence = markdown ? line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1] : undefined;
-    const heading = markdown ? line.match(/^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/) : undefined;
+    const fence = markdown ? line.match(/^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/)?.[1] : undefined;
+    const heading = markdown ? parseHeading(line) : undefined;
     if (fence) {
       close(number - 1);
       open = { kind: "code", start: number, lines: [line], fence };
-    } else if (heading?.[2]) {
+    } else if (heading) {
       close(number - 1);
-      blocks.push({ kind: "heading", level: heading[1]!.length, text: heading[2], lines: [number, number] });
+      blocks.push({ kind: "heading", ...heading, lines: [number, number] });
     } else if (!line.trim()) {
       close(number - 1);
     } else if (open) {

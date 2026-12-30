@@ -54,7 +54,10 @@ export class Store {
     this.db = new Database(join(dataDir, "index.db"));
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
+    // Overwrites deleted text, which would otherwise stay in the file.
+    this.db.pragma("secure_delete = ON");
     this.db.exec(SCHEMA);
+    this.db.exec("INSERT INTO chunks_fts (chunks_fts, rank) VALUES ('secure-delete', 1)");
   }
 
   documents(): StoredDocument[] {

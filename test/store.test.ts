@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Store } from "../src/store.ts";
@@ -10,7 +11,8 @@ const content = (text: string) => ({
 });
 
 test("replacing or removing a document leaves no old text behind", (t) => {
-  const store = new Store(join(createProject(t).base, "data"));
+  const dataDir = join(createProject(t).base, "data");
+  const store = new Store(dataDir);
   const count = (term: string) =>
     store.db.prepare("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?").pluck().get(term);
   store.replaceDocument("a.md", "1", content("preaviso de treinta días"));
@@ -24,4 +26,7 @@ test("replacing or removing a document leaves no old text behind", (t) => {
   store.removeDocument("a.md");
   assert.deepEqual(store.documents(), []);
   store.close();
+  // Deleted text must not be recoverable from the database files either.
+  const bytes = readdirSync(dataDir).map((file) => readFileSync(join(dataDir, file), "latin1")).join("");
+  assert.doesNotMatch(bytes, /preaviso|treinta/);
 });

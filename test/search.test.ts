@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse as parseYaml } from "yaml";
-import { download, embedPending } from "../src/models.ts";
+import { download, EMBEDDER, embedPending, RERANKER } from "../src/models.ts";
 import { loadProject } from "../src/project.ts";
 import { search } from "../src/search.ts";
 import { Store } from "../src/store.ts";
 import { sync } from "../src/sync.ts";
-import { corpus, createProject, repo } from "./helpers.ts";
+import { corpus, createProject, modelCache, repo } from "./helpers.ts";
 
+const options = { topK: 6, maxTokens: 3000, rerank: true };
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
 function useDataDir(t: { after: (fn: () => void) => void }, home: string) {
@@ -22,7 +23,7 @@ function useDataDir(t: { after: (fn: () => void) => void }, home: string) {
   t.after(() => names.forEach((name, i) => (saved[i] === undefined ? delete process.env[name] : (process.env[name] = saved[i]))));
 }
 
-test("search meets the recall goal on the evaluation set", async (t) => {
+test("search meets its goals on the evaluation set", async (t) => {
   const { base, root, dataHome, write } = createProject(t);
   useDataDir(t, dataHome);
   cpSync(corpus, join(root, "docs"), { recursive: true });
@@ -33,19 +34,29 @@ test("search meets the recall goal on the evaluation set", async (t) => {
     await embedPending(store);
     // The "final" questions are reserved for the final measurement.
     const { questions } = parseYaml(readFileSync(join(repo, "eval", "questions.yaml"), "utf8"));
-    const tuning = questions.filter((q: any) => q.split === "tuning" && q.answerable);
+    const tuning = questions.filter((q: any) => q.split === "tuning");
+    const answerable = tuning.filter((q: any) => q.answerable).length;
     const misses: string[] = [];
-    for (const { id, question, evidence } of tuning) {
-      const { results } = await search(store, question, { topK: 6, maxTokens: 3000 });
+    const falseAlarms: string[] = [];
+    const undetected: string[] = [];
+    for (const { id, question, evidence, answerable: hasAnswer } of tuning) {
+      const { results, evidence: level, warnings } = await search(store, question, options);
+      assert.deepEqual(warnings, []);
+      if (!hasAnswer) {
+        if (level === "strong") undetected.push(id);
+        continue;
+      }
+      if (level !== "strong") falseAlarms.push(id);
       const found = evidence.every(({ path, quote, pages, lines }: any) => results.some((hit) =>
         hit.path === `docs/${path}` && flat(hit.text).includes(quote)
         && (!pages || pages.includes(hit.page)) && (!lines || (hit.lines![0] <= lines[0] && lines[0] <= hit.lines![1]))));
       if (!found) misses.push(id);
     }
-    const recall = 1 - misses.length / tuning.length;
-    t.diagnostic(`recall@6 ${(recall * 100).toFixed(1)}%, missed: ${misses.join(", ") || "none"}`);
-    assert.ok(recall >= 0.9);
-    assert.deepEqual((await search(store, "preaviso", { topK: 6, maxTokens: 3000 })).coverage,
+    t.diagnostic(`${answerable} answerable. Missed: ${misses}. False alarms: ${falseAlarms}. Unanswerable rated strong: ${undetected}`);
+    assert.ok(1 - misses.length / answerable >= 0.9);
+    assert.ok(falseAlarms.length / answerable <= 0.15);
+    assert.ok(1 - undetected.length / (tuning.length - answerable) >= 0.85);
+    assert.deepEqual((await search(store, "preaviso", { ...options, rerank: false })).coverage,
       { indexed: 24, pending: 0, unreadable: 3, partial: 0 });
   } finally {
     store.close();
@@ -65,14 +76,16 @@ test("the search command shows verbatim passages with their location", (t) => {
   });
   run("sync");
   const code = run("search", "E-4012");
-  assert.match(code.stdout, /^docs\/manual\.md, line 5, Errores\nE-4012: sobrepresión en la línea\.\n/);
+  assert.match(code.stdout, /^Evidence: strong\. .+\n\ndocs\/manual\.md, line 5, Errores\nE-4012: sobrepresión en la línea\.\n/);
   assert.deepEqual([code.status, code.stderr], [0, ""]);
   // No shared words: only the meaning connects them.
   assert.match(run("search", "¿Qué pila lleva el equipo?").stdout, /^docs\/manual\.md, line 9, Batería$/m);
   // Filters
-  assert.equal(run("search", "preaviso", "--folder", "docs/legal/").stdout, "docs/legal/contrato.txt, line 1\nEl preaviso es de treinta días.\n\n");
-  assert.equal(run("search", "preaviso", "--type", "TXT").stdout, "docs/legal/contrato.txt, line 1\nEl preaviso es de treinta días.\n\n");
-  assert.equal(run("search", "preaviso", "--folder", "docs/leg").stdout, "No evidence found in the indexed documents.\n");
+  const onlyContract = /^Evidence: .+\n\ndocs\/legal\/contrato\.txt, line 1\nEl preaviso es de treinta días\.\n\n$/;
+  assert.match(run("search", "preaviso", "--folder", join("docs", "legal")).stdout, onlyContract);
+  assert.match(run("search", "preaviso", "--type", ".TXT").stdout, onlyContract);
+  assert.deepEqual(run("search", "x", "--folder", "docs/leg"), { status: 1, stdout: "", stderr: "Folder not found: docs/leg\n" });
+  assert.deepEqual(run("search", "x", "--type", "xls"), { status: 1, stdout: "", stderr: "Unknown type: xls. Use pdf, docx, md, txt\n" });
   assert.equal(run("search").stderr, 'Missing question. Example: quodix search "notice period"\n');
   assert.equal(run("search", 'AND "*(').status, 0);
 });
@@ -83,7 +96,7 @@ test("results respect the configured limits without cutting passages", (t) => {
     "docs/a.md": Array.from({ length: 5 }, (_, i) => `# ${i}\n\n${paragraph(i)}`).join("\n\n"),
   });
   const passages = (retrieval: object) => {
-    write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval }));
+    write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { ...retrieval, rerank: false } }));
     return run("search", "informe mensual").stdout.match(/^Cláusula.*cliente\.$/gm)?.length;
   };
   write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"] }));
@@ -93,6 +106,8 @@ test("results respect the configured limits without cutting passages", (t) => {
   assert.equal(passages({ max_tokens_per_response: 600 }), 2);
   write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { top_k: 0 } }));
   assert.equal(run("search", "x").stderr, 'quodix.config.json: "retrieval.top_k" must be a whole number from 1 to 50\n');
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { rerank: "no" } }));
+  assert.equal(run("search", "x").stderr, 'quodix.config.json: "retrieval.rerank" must be true or false\n');
 });
 
 test("text search works while vectors are pending, and says so", async (t) => {
@@ -100,9 +115,39 @@ test("text search works while vectors are pending, and says so", async (t) => {
   write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"] }));
   const store = new Store(join(base, "index"));
   await sync(loadProject(root), store);
-  const { results, coverage } = await search(store, "preaviso", { topK: 6, maxTokens: 3000 });
+  const { results, coverage } = await search(store, "preaviso", { ...options, rerank: false });
   store.close();
   assert.deepEqual([results.length, coverage.pending], [1, 1]);
+});
+
+test("damaged models are removed and the search continues with exact words", (t) => {
+  const { dataHome, run } = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
+  run("init", "--dir", "docs");
+  run("sync");
+  // Replaces the link to the shared models with damaged copies.
+  const models = join(dataHome, ...(process.platform === "darwin" ? ["Library", "Application Support"] : []), "quodix", "models");
+  unlinkSync(models);
+  for (const { name, files } of [EMBEDDER, RERANKER]) {
+    for (const file of Object.keys(files)) {
+      mkdirSync(dirname(join(models, name, file)), { recursive: true });
+      if (file.endsWith(".onnx")) writeFileSync(join(models, name, file), "damaged");
+      else cpSync(join(modelCache, name, file), join(models, name, file));
+    }
+  }
+  const damaged = (name: string) => `The ${name} model was damaged and has been removed. Run "quodix sync" to download it again.`;
+  assert.deepEqual(run("search", "preaviso"), {
+    status: 0,
+    stdout: "Evidence: unrated\n\ndocs/a.md, line 1\nEl preaviso es de treinta días.\n\n",
+    stderr: `Only exact words were searched. ${damaged("multilingual-e5-small")}\nThe evidence was not rated. ${damaged("bge-reranker-v2-m3")}\n`,
+  });
+  assert.equal(existsSync(join(models, EMBEDDER.name, "onnx", "model_quantized.onnx")), false);
+});
+
+test("control characters in documents do not reach the terminal", (t) => {
+  const { write, run } = createProject(t, { "docs/a.md": "preaviso \u001b[2Joculto\u009b1m" });
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { rerank: false } }));
+  run("sync");
+  assert.match(run("search", "preaviso").stdout, /preaviso \ufffd\[2Joculto\ufffd1m/);
 });
 
 test("a PDF with some pages without text is reported", (t) => {

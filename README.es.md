@@ -36,9 +36,10 @@ quodix sync                # indexa los documentos nuevos, modificados y borrado
 quodix search "plazo de preaviso"
 ```
 
-- El primer `sync` descarga el modelo de búsqueda (unos 135 MB) desde Hugging Face. Tus documentos nunca se envían.
+- El primer `sync` descarga dos modelos (unos 725 MB) desde Hugging Face. Tus documentos nunca se envían.
 - `quodix search` muestra los fragmentos con su archivo, página, sección o línea. Puedes acotarla con `--folder` y `--type`.
-- Los resultados pueden ser incompletos o irrelevantes: revisa los fragmentos.
+- Cada búsqueda estima su evidencia como `strong` (fuerte), `weak` (débil) o `none` (ninguna). Puede equivocarse: revisa los fragmentos.
+- La estimación agrega entre uno y tres segundos por búsqueda. Usa `rerank: false` para desactivarla y no descargar su modelo de 590 MB.
 - `quodix sync` muestra los archivos que no puede leer, como escaneos, archivos dañados o protegidos con contraseña.
 - Para excluir archivos, crea `.quodixignore` en la carpeta del proyecto. Usa la sintaxis de `.gitignore`.
 - Las carpetas deben estar dentro del proyecto. Los enlaces simbólicos se omiten.
@@ -50,7 +51,7 @@ Opciones de `quodix.config.json`:
 {
   "project_name": "mi-proyecto",
   "knowledge_dirs": ["./docs"],
-  "retrieval": { "top_k": 6, "max_tokens_per_response": 3000 }
+  "retrieval": { "top_k": 6, "max_tokens_per_response": 3000, "rerank": true }
 }
 ```
 

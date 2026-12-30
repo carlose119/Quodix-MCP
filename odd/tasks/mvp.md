@@ -16,7 +16,7 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 
 - [x] T1: configuración, lectura e indexación incremental con `init` y `sync` (S1, S6, S7).
 - [x] T2: embeddings y búsqueda híbrida con `search` (S2).
-- [ ] T3: reranker y nivel de evidencia (S2).
+- [x] T3: reranker y nivel de evidencia (S2).
 - [ ] T4: verificación de citas con `verify` (S3).
 - [ ] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
 - [ ] T6: `link`, `doctor` y `eval` (S5).
@@ -35,3 +35,5 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
   - Recuperar un índice dañado. Hoy hay que borrar a mano la base de datos.
   - Escapar caracteres de control en los nombres de archivo que muestra la CLI.
 - L5: T2 terminada. Recall@6 de 93,1 % en las preguntas `tuning` (fallan L-08 y T-19). Falta medir la latencia con 500 documentos (T7).
+- L6: T3 terminada. Se releen los 6 primeros fragmentos: con 10, la p95 llega a 3,9 s y supera la meta. Corte de `strong` en 0, el punto neutro del modelo: 3 falsas alarmas en 29 y 6 de 7 preguntas sin respuesta detectadas (`tuning`). El reranker tarda 1,4 s (p50) y 2,5 s (p95) en el equipo de la Fase 0.
+- L7: `sqlite-vec` no publica binarios para Windows ARM, donde Quodix no funciona. Decidir en T7 si se admite.

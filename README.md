@@ -36,9 +36,10 @@ quodix sync                # indexes new, changed and deleted documents
 quodix search "notice period"
 ```
 
-- The first `sync` downloads the search model (about 135 MB) from Hugging Face. Your documents are never sent.
+- The first `sync` downloads two models (about 725 MB) from Hugging Face. Your documents are never sent.
 - `quodix search` shows the passages with their file, page, section or line. Narrow it with `--folder` and `--type`.
-- Results may be incomplete or irrelevant: check the passages.
+- Each search estimates its evidence as `strong`, `weak` or `none`. It can be wrong: check the passages.
+- The estimate adds one to three seconds per search. Set `rerank` to `false` to turn it off and skip its 590 MB model.
 - `quodix sync` lists the files it cannot read, such as scans, damaged files and password-protected files.
 - To exclude files, create `.quodixignore` in the project folder. It uses the `.gitignore` syntax.
 - Folders must be inside the project. Symbolic links are skipped.
@@ -50,7 +51,7 @@ Optional settings in `quodix.config.json`:
 {
   "project_name": "my-project",
   "knowledge_dirs": ["./docs"],
-  "retrieval": { "top_k": 6, "max_tokens_per_response": 3000 }
+  "retrieval": { "top_k": 6, "max_tokens_per_response": 3000, "rerank": true }
 }
 ```
 

@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { corpus, createProject } from "./helpers.ts";
+
+const ok = (stdout: string, stderr = "") => ({ status: 0, stdout, stderr });
+
+test("init writes a portable configuration once", (t) => {
+  const { root, run } = createProject(t, { "legal/a.txt": "a" });
+  assert.equal(run("init", "--dir", "docs", "--dir", "./legal").status, 0);
+  const config = readFileSync(join(root, "quodix.config.json"), "utf8");
+  assert.deepEqual(JSON.parse(config), { project_name: "project", knowledge_dirs: ["./docs", "./legal"] });
+  assert.deepEqual(run("init", "--dir", "docs"), { status: 1, stdout: "", stderr: "quodix.config.json already exists\n" });
+  assert.equal(readFileSync(join(root, "quodix.config.json"), "utf8"), config);
+});
+
+test("sync processes only new, changed and deleted files", (t) => {
+  const { root, write, run } = createProject(t, { "docs/a.md": "# A\n\nuno", "docs/b.txt": "dos", "docs/image.png": "x" });
+  run("init", "--dir", "docs");
+  assert.deepEqual(run("sync"), ok("2 added, 0 updated, 0 removed, 0 unchanged\n"));
+  // The index is never written inside the project.
+  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
+  assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 2 unchanged\n"));
+  write("docs/a.md", "# A\n\ncambio");
+  rmSync(join(root, "docs/b.txt"));
+  write("docs/sub/c.md", "tres");
+  assert.deepEqual(run("sync"), ok("1 added, 1 updated, 1 removed, 0 unchanged\n"));
+  assert.deepEqual(run("sync", "--rebuild"), ok("0 added, 2 updated, 0 removed, 0 unchanged\n"));
+});
+
+test("unreadable files are reported on every sync and do not stop the others", (t) => {
+  const { root, run } = createProject(t);
+  cpSync(corpus, join(root, "docs"), { recursive: true });
+  run("init", "--dir", "docs");
+  const warnings = [
+    "Unreadable: docs/legal/interno/anexo-protegido.pdf (password-protected)",
+    "Unreadable: docs/legal/nebula/recibo-escaneado.pdf (no text; it may be a scan)",
+    "Unreadable: docs/tecnico/plano-danado.pdf (damaged or not a valid file)\n",
+  ].join("\n");
+  assert.deepEqual(run("sync"), ok("27 added, 0 updated, 0 removed, 0 unchanged\n", warnings));
+  assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 27 unchanged\n", warnings));
+});
+
+test(".quodixignore and Word lock files are excluded", (t) => {
+  const { run } = createProject(t, {
+    ".quodixignore": "borradores/\n*.tmp.md\n!docs/keep.tmp.md\n",
+    "docs/a.md": "a", "docs/keep.tmp.md": "k", "docs/x.tmp.md": "x", "docs/borradores/b.md": "b", "docs/~$a.docx": "lock",
+  });
+  run("init", "--dir", "docs");
+  assert.deepEqual(run("sync"), ok("2 added, 0 updated, 0 removed, 0 unchanged\n"));
+});
+
+test("folders outside the project are rejected", (t) => {
+  const { base, root, write, run } = createProject(t);
+  mkdirSync(join(base, "secret"));
+  assert.deepEqual(run("init", "--dir", "../secret"), { status: 1, stdout: "", stderr: "Folder is outside the project: ../secret\n" });
+  symlinkSync(join(base, "secret"), join(root, "linked"), "junction");
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["linked"] }));
+  assert.deepEqual(run("sync"), { status: 1, stdout: "", stderr: "Folder is outside the project: linked\n" });
+});
+
+test("symbolic links inside a folder are skipped and reported", (t) => {
+  const { base, root, run } = createProject(t, { "docs/a.md": "a" });
+  mkdirSync(join(base, "secret"));
+  symlinkSync(join(base, "secret"), join(root, "docs", "linked"), "junction");
+  run("init", "--dir", "docs");
+  assert.deepEqual(run("sync"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n", "Skipped symbolic link: docs/linked\n"));
+});
+
+test("a missing folder stops the sync and keeps the index", (t) => {
+  const { root, write, run } = createProject(t, { "docs/a.md": "a" });
+  run("init", "--dir", "docs");
+  run("sync");
+  rmSync(join(root, "docs"), { recursive: true });
+  assert.deepEqual(run("sync"), { status: 1, stdout: "", stderr: "Folder not found: ./docs\n" });
+  write("docs/a.md", "a");
+  assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 1 unchanged\n"));
+});
+
+test("a file that cannot be opened keeps its indexed version", { skip: process.getuid?.() === 0 }, (t) => {
+  const { root, run } = createProject(t, { "docs/a.md": "a", "docs/b.md": "b" });
+  run("init", "--dir", "docs");
+  run("sync");
+  const file = join(root, "docs", "a.md");
+  if (process.platform === "win32") execFileSync("icacls", [file, "/deny", "*S-1-1-0:(RD)"]);
+  else chmodSync(file, 0);
+  const blocked = run("sync", "--rebuild");
+  assert.deepEqual([blocked.status, blocked.stdout], [1, "0 added, 1 updated, 0 removed, 0 unchanged\n"]);
+  assert.match(blocked.stderr, /^Failed: docs\/a\.md \(E(PERM|ACCES)/);
+  if (process.platform === "win32") execFileSync("icacls", [file, "/remove:d", "*S-1-1-0"]);
+  else chmodSync(file, 0o644);
+  assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 2 unchanged\n"));
+});
+
+test("wrong usage explains the problem", (t) => {
+  const { write, run } = createProject(t);
+  assert.match(run("sync").stderr, /^quodix\.config\.json not found in .*Run "quodix init --dir <folder>" first\.\n$/);
+  assert.equal(run("init").stderr, "Missing --dir. Example: quodix init --dir ./docs\n");
+  assert.match(run("nope").stderr, /^Unknown command: nope\n/);
+  assert.match(run("sync", "--nope").stderr, /^Unknown option '--nope'/);
+  assert.match(run("--help").stdout, /^Usage: quodix <command>/);
+  write("quodix.config.json", "{");
+  assert.match(run("sync").stderr, /^quodix\.config\.json is not valid JSON/);
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: [] }));
+  assert.equal(run("sync").stderr, 'quodix.config.json: "knowledge_dirs" must be a non-empty list of folders\n');
+});

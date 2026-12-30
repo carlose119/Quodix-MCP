@@ -1,0 +1,36 @@
+{
+  "name": "quodix",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local MCP server that gives AI agents verifiable evidence from your own documents",
+  "license": "Apache-2.0",
+  "repository": "github:carlose119/Quodix-MCP",
+  "type": "module",
+  "bin": {
+    "quodix": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@llamaindex/liteparse": "2.26.0",
+    "better-sqlite3": "13.2.0",
+    "ignore": "7.0.18",
+    "mammoth": "1.13.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "22.20.8",
+    "tsx": "4.23.18",
+    "typescript": "7.1.2",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,73 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+export const CONFIG_FILE = "quodix.config.json";
+
+export interface Project {
+  root: string;
+  name: string;
+  /** Absolute, resolved and inside the root. */
+  knowledgeDirs: string[];
+}
+
+/** An error the user can fix. The CLI prints its message without a stack trace. */
+export class UserError extends Error {}
+
+export const isInside = (root: string, path: string): boolean => {
+  const rel = relative(root, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+function resolveKnowledgeDir(root: string, dir: string): string {
+  const path = resolve(root, dir);
+  if (!existsSync(path) || !statSync(path).isDirectory()) throw new UserError(`Folder not found: ${dir}`);
+  const real = realpathSync.native(path);
+  // A cloned repository must not be able to index folders outside itself.
+  if (!isInside(root, real)) throw new UserError(`Folder is outside the project: ${dir}`);
+  return real;
+}
+
+export function loadProject(directory: string): Project {
+  const root = realpathSync.native(directory);
+  const file = join(root, CONFIG_FILE);
+  if (!existsSync(file)) throw new UserError(`${CONFIG_FILE} not found in ${root}. Run "quodix init --dir <folder>" first.`);
+
+  let config: unknown;
+  try {
+    config = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new UserError(`${CONFIG_FILE} is not valid JSON: ${(error as Error).message}`);
+  }
+  const { project_name: name, knowledge_dirs: dirs } = (config ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || !name) throw new UserError(`${CONFIG_FILE}: "project_name" must be a non-empty string`);
+  if (!Array.isArray(dirs) || !dirs.length || !dirs.every((d) => typeof d === "string")) {
+    throw new UserError(`${CONFIG_FILE}: "knowledge_dirs" must be a non-empty list of folders`);
+  }
+  return { root, name, knowledgeDirs: dirs.map((dir) => resolveKnowledgeDir(root, dir)) };
+}
+
+export function initProject(directory: string, dirs: string[]): string {
+  const root = realpathSync.native(directory);
+  const file = join(root, CONFIG_FILE);
+  if (existsSync(file)) throw new UserError(`${CONFIG_FILE} already exists`);
+  const knowledgeDirs = dirs.map((dir) => {
+    const rel = relative(root, resolveKnowledgeDir(root, dir)).replaceAll(sep, "/");
+    return rel ? `./${rel}` : ".";
+  });
+  writeFileSync(file, `${JSON.stringify({ project_name: basename(root), knowledge_dirs: knowledgeDirs }, null, 2)}\n`);
+  return file;
+}
+
+function userDataDir(): string {
+  if (process.platform === "win32") return process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
+  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support");
+  return process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
+}
+
+/** Lives outside the repository so document text is never committed by accident. */
+export function projectDataDir(root: string): string {
+  const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
+  return join(userDataDir(), "quodix", "projects", id);
+}

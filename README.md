@@ -4,7 +4,7 @@
 
 Verifiable evidence for AI agents, from your own documents.
 
-> **Status:** early development. There is no installable version yet.
+> **Status:** early development. It indexes documents, but cannot search them yet. It is not published on npm.
 
 Quodix will be an [MCP](https://modelcontextprotocol.io) server that runs on your computer. It will let agents such as Claude Code, Codex, Pi Agent or gentle-shell search a project's contracts, manuals and specifications, and check that every verbatim quote exists in the document.
 
@@ -15,6 +15,30 @@ Quodix will be an [MCP](https://modelcontextprotocol.io) server that runs on you
 - Verify quotes without using AI.
 - Keep a local query history.
 - Keep each project's documents separate.
+
+## Try it from source
+
+Requires Node.js 22 or later.
+
+```bash
+git clone https://github.com/carlose119/Quodix-MCP.git
+cd Quodix-MCP
+npm ci
+npm run build
+npm link
+```
+
+Then, from your project's folder:
+
+```bash
+quodix init --dir ./docs   # creates quodix.config.json; repeat --dir for more folders
+quodix sync                # indexes new, changed and deleted documents
+```
+
+- `quodix sync` lists the files it cannot read, such as scans, damaged files and password-protected files.
+- To exclude files, create `.quodixignore` in the project folder. It uses the `.gitignore` syntax.
+- Folders must be inside the project. Symbolic links are skipped.
+- The index contains the text of your documents, unencrypted. It is stored in your user data folder, outside the project.
 
 ## Planned agents
 

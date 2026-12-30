@@ -1,0 +1,87 @@
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import ignore from "ignore";
+import { chunkBlocks } from "./chunk.ts";
+import { isSupported, parseDocument, UnreadableError, type UnreadableReason } from "./parse.ts";
+import type { Project } from "./project.ts";
+import type { DocumentContent, Store } from "./store.ts";
+
+export interface SyncReport {
+  added: string[];
+  updated: string[];
+  removed: string[];
+  unchanged: number;
+  /** Every indexed file whose content cannot be searched, not only the new ones. */
+  unreadable: { path: string; reason: UnreadableReason }[];
+  /** Files that could not be opened. Their last indexed version is kept. */
+  failed: { path: string; error: string }[];
+  /** Symbolic links are never followed. */
+  skippedLinks: string[];
+}
+
+function findFiles(project: Project): { files: string[]; links: string[] } {
+  const ignoreFile = join(project.root, ".quodixignore");
+  const rules = ignore().add(existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "");
+  const files = new Set<string>();
+  const links = new Set<string>();
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = join(directory, entry.name);
+      const path = relative(project.root, absolute).replaceAll(sep, "/");
+      if (rules.ignores(entry.isDirectory() ? `${path}/` : path)) continue;
+      if (entry.isSymbolicLink()) links.add(path);
+      else if (entry.isDirectory()) walk(absolute);
+      // Word keeps a "~$name.docx" lock file next to every open document.
+      else if (entry.isFile() && isSupported(path) && !entry.name.startsWith("~$")) files.add(path);
+    }
+  };
+  project.knowledgeDirs.forEach(walk);
+  return { files: [...files].sort(), links: [...links].sort() };
+}
+
+async function readContent(path: string, data: Buffer): Promise<DocumentContent> {
+  try {
+    const blocks = await parseDocument(path, data);
+    return { blocks, chunks: chunkBlocks(blocks) };
+  } catch (error) {
+    if (error instanceof UnreadableError) return { unreadable: error.reason };
+    throw error;
+  }
+}
+
+export async function sync(project: Project, store: Store, options: { rebuild?: boolean } = {}): Promise<SyncReport> {
+  const { files, links } = findFiles(project);
+  const known = new Map(store.documents().map((document) => [document.path, document]));
+  const report: SyncReport = {
+    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], failed: [], skippedLinks: links,
+  };
+
+  for (const path of files) {
+    const previous = known.get(path);
+    let data: Buffer;
+    try {
+      data = await readFile(join(project.root, path));
+    } catch (error) {
+      report.failed.push({ path, error: (error as Error).message });
+      continue;
+    }
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    if (previous?.sha256 === sha256 && !options.rebuild) {
+      report.unchanged++;
+      continue;
+    }
+    store.replaceDocument(path, sha256, await readContent(path, data));
+    (previous ? report.updated : report.added).push(path);
+  }
+
+  const present = new Set(files);
+  for (const path of known.keys()) {
+    if (present.has(path)) continue;
+    store.removeDocument(path);
+    report.removed.push(path);
+  }
+  report.unreadable = store.documents().flatMap(({ path, unreadable }) => (unreadable ? [{ path, reason: unreadable }] : []));
+  return report;
+}

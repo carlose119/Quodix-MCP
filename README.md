@@ -30,7 +30,7 @@ Quodix will not send your documents to any service. The passages your agent rece
 
 | Phase | Content | Status |
 |---|---|---|
-| 0 | Validation and comparison with alternatives | In progress: evaluation set ready |
+| 0 | Validation and comparison with alternatives | In progress: comparison done, decision pending |
 | 1 | MVP | Pending |
 | 2 | Daily use | Pending |
 | 3 | Complex documents | Pending |
@@ -38,6 +38,7 @@ Quodix will not send your documents to any service. The passages your agent rece
 ## Documentation
 
 - [PRD.md](PRD.md): requirements, architecture and roadmap (in Spanish).
+- [docs/phase-0-results.md](docs/phase-0-results.md): comparison with alternatives (in Spanish).
 - [eval/README.md](eval/README.md): fictional documents and questions used to measure quality (in Spanish).
 - [AGENTS.md](AGENTS.md): instructions for AI agents working in this repository.
 

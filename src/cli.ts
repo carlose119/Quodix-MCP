@@ -238,6 +238,7 @@ async function main([command, ...args]: string[]): Promise<void> {
 
 main(process.argv.slice(2)).catch((error: Error & { code?: string }) => {
   const expected = error instanceof UserError || error.code?.startsWith("ERR_PARSE_ARGS");
-  console.error(expected ? error.message : error);
+  if (expected) warn(error.message);
+  else console.error(error);
   process.exitCode = 1;
 });

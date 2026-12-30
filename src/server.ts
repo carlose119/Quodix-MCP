@@ -1,10 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
-import { daysAgo, History } from "./history.ts";
+import { History } from "./history.ts";
 import { download, embedPending, RERANKER } from "./models.ts";
 import { FILE_TYPES } from "./parse.ts";
-import { fileState, projectDataDir, projectFile, projectFolder, type Project } from "./project.ts";
+import { fileState, projectDataDir, projectFile, projectFolder, type FileState, type Project } from "./project.ts";
 import { search } from "./search.ts";
 import { getSource } from "./source.ts";
 import { Store, type SearchHit } from "./store.ts";
@@ -101,15 +101,28 @@ class BackgroundSync {
   }
 }
 
+/** The history is optional: a problem with it must not leave the agent without the documents. */
+function openHistory(project: Project, dataDir: string): { history?: History; warning?: string } {
+  try {
+    // Opening it also deletes the entries past the retention period, even when it is turned off.
+    if (!project.history.enabled && !History.exists(dataDir)) return {};
+    const history = new History(dataDir, project.history.retentionDays);
+    if (project.history.enabled) return { history };
+    history.close();
+    return {};
+  } catch (error) {
+    console.error(`The history is not available: ${(error as Error).message}`);
+    return { warning: "The history of searches is not available." };
+  }
+}
+
 export function serve(project: Project, version: string): void {
   const dataDir = projectDataDir(project.root);
   const store = new Store(dataDir);
-  const history = project.history.enabled ? new History(dataDir) : undefined;
-  history?.purge(daysAgo(project.history.retentionDays));
+  const { history, warning: historyWarning } = openHistory(project, dataDir);
   const background = new BackgroundSync(project, store);
   void background.start();
 
-  const isStale = async (hit: SearchHit) => (await fileState(project, hit.path, hit.sha256)) !== "current";
 
   serveStdio(() => {
     const server = new McpServer({ name: "quodix", version }, { instructions: INSTRUCTIONS });
@@ -131,21 +144,30 @@ export function serve(project: Project, version: string): void {
       const { evidence, results, coverage, warnings } = await search(store, query, {
         ...project.retrieval, ...filters, topK: topK ?? project.retrieval.topK,
       });
+      // Each file is read once, and one at a time, because it may be large.
+      const states = new Map<string, FileState>();
+      for (const { path, sha256 } of results) {
+        if (!states.has(path)) states.set(path, await fileState(project, path, sha256));
+      }
       const envelope = ctx.mcpReq.envelope as Record<string, { name?: string } | undefined> | undefined;
-      history?.add({
-        client: envelope?.["io.modelcontextprotocol/clientInfo"]?.name ?? server.server.getClientVersion()?.name ?? null,
-        query, filters, evidence, latencyMs: Math.round(performance.now() - start), citations: results,
-      });
+      try {
+        history?.add({
+          client: envelope?.["io.modelcontextprotocol/clientInfo"]?.name ?? server.server.getClientVersion()?.name ?? null,
+          query, filters, evidence, latencyMs: Math.round(performance.now() - start), citations: results,
+        });
+      } catch (error) {
+        warnings.push(`This search was not saved in the history. ${(error as Error).message}`);
+      }
       return reply({
         evidence,
         guidance: GUIDANCE[evidence],
         notice: NOTICE,
-        results: await Promise.all(results.map(async (hit) => ({
+        results: results.map((hit) => ({
           citation_id: hit.citationId, path: hit.path, location: location(hit), quote: hit.text,
-          file_sha256: hit.sha256, stale: await isStale(hit),
-        }))),
+          file_sha256: hit.sha256, stale: states.get(hit.path) !== "current",
+        })),
         coverage,
-        warnings: [...warnings, ...background.warnings()],
+        warnings: [...warnings, ...(historyWarning ? [historyWarning] : []), ...background.warnings()],
       });
     });
 
@@ -233,6 +255,7 @@ export function serve(project: Project, version: string): void {
       }),
       annotations: readOnly,
     }, async ({ search: text, from, to, limit }) => {
+      if (historyWarning) return reply({ enabled: true, entries: [], warnings: [historyWarning] });
       if (!history) return reply({ enabled: false, guidance: "The user has turned off the history of this project." });
       const entries = history.list({ search: text, from, to: to && `${to}T23:59:59.999Z`, limit });
       return reply({

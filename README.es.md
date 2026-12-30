@@ -44,6 +44,7 @@ quodix verify "treinta (30) días"   # comprueba una cita palabra por palabra, s
 - `quodix verify` solo tolera espacios, saltos de línea, cortes de palabra y estilos de comillas. Si cambia un número, una palabra, un signo o una mayúscula, la cita no se encuentra.
 - Una cita verificada existe en el documento, pero puede engañar fuera de contexto: «se renovará» también está dentro de «no se renovará». Lee el fragmento que se muestra.
 - `quodix sync` muestra los archivos que no puede leer, como escaneos, archivos dañados o protegidos con contraseña.
+- Si el índice se daña, `quodix sync --rebuild` lo crea de nuevo.
 - Para excluir archivos, crea `.quodixignore` en la carpeta del proyecto. Usa la sintaxis de `.gitignore`.
 - Las carpetas deben estar dentro del proyecto. Los enlaces simbólicos se omiten.
 - El índice contiene el texto de tus documentos, sin cifrar. Se guarda en tu carpeta de datos de usuario, fuera del proyecto.

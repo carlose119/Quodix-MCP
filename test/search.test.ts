@@ -209,7 +209,8 @@ test("a large top_k returns every passage but rates only the first ones", (t) =>
   });
   write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { top_k: 9 } }));
   run("sync");
-  const { stdout } = run("search", "preaviso");
+  const { stdout, stderr } = run("search", "preaviso");
+  assert.equal(stderr, "The evidence was rated with the first 6 passages only.\n");
   assert.match(stdout, /^Evidence: (strong|weak)/);
   assert.equal(new Set(stdout.match(/preaviso número \d/g)).size, 9);
 });

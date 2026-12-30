@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { corpus, createProject, denyAccess } from "./helpers.ts";
@@ -118,6 +118,27 @@ trailer<</Root 1 0 R/Encrypt 3 0 R/ID[(a)(a)]>>
   assert.deepEqual([first.status, first.stdout], [1, "1 added, 0 updated, 0 removed, 0 unchanged\n"]);
   assert.match(first.stderr, /^Failed: docs\/a\.pdf \(.+\)\n$/);
   assert.equal(run("sync").stderr, first.stderr);
+});
+
+test("a damaged index can be created again without losing the history", (t) => {
+  const { dataDir, run } = createProject(t, { "docs/a.md": "a" });
+  run("init", "--dir", "docs");
+  run("sync");
+  const folder = join(dataDir, "projects", readdirSync(join(dataDir, "projects"))[0]!);
+  writeFileSync(join(folder, "history.db"), "kept");
+  const damaged = { status: 1, stdout: "", stderr: 'The index is damaged. Run "quodix sync --rebuild" to create it again. The history is kept.\n' };
+  writeFileSync(join(folder, "index.db"), "damaged".repeat(1000));
+  assert.deepEqual(run("search", "a"), damaged);
+  assert.deepEqual(run("sync"), damaged);
+  assert.deepEqual(run("sync", "--rebuild"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n"));
+  assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 1 unchanged\n"));
+  assert.equal(readFileSync(join(folder, "history.db"), "utf8"), "kept");
+
+  // Damage inside the file, which still opens.
+  const index = readFileSync(join(folder, "index.db"));
+  index.fill(0xff, 8192, index.length);
+  writeFileSync(join(folder, "index.db"), index);
+  assert.deepEqual(run("sync", "--rebuild"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n"));
 });
 
 test("wrong usage explains the problem", (t) => {

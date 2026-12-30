@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
@@ -46,8 +46,7 @@ for (const modern of [true, false]) {
 
     // The server syncs when it starts. This waits for it.
     const synced = await call("kb_sync");
-    assert.deepEqual([synced.status, synced.added ?? 0, synced.coverage], ["finished", synced.added,
-      { indexed: 1, pending: 0, unreadable: 1, partial: 0 }]);
+    assert.deepEqual([synced.status, synced.coverage], ["finished", { indexed: 1, pending: 0, unreadable: 1, partial: 0 }]);
 
     const found = await call("kb_search", { query: "¿Con cuánto preaviso se rescinde?" });
     const [first] = found.results;
@@ -153,6 +152,19 @@ test("the history can be read, purged and turned off", async (t) => {
   await second.call("kb_search", { query: "preaviso" });
   assert.equal((await second.call("kb_history")).enabled, false);
   assert.ok(files.every((file) => !existsSync(join(project.dataDir, "projects", file))));
+});
+
+test("a damaged history does not stop the server or its searches", async (t) => {
+  const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  project.run("sync");
+  const [folder] = readdirSync(join(project.dataDir, "projects"));
+  writeFileSync(join(project.dataDir, "projects", folder!, "history.db"), "damaged".repeat(1000));
+  const { call } = await connect(project, true);
+  await call("kb_sync");
+  const { results, warnings } = await call("kb_search", { query: "preaviso" });
+  assert.deepEqual([results.length, warnings], [1, ["The history of searches is not available."]]);
+  assert.deepEqual((await call("kb_history")).warnings, ["The history of searches is not available."]);
 });
 
 test("the server stops with a clear error when the project is not valid", (t) => {

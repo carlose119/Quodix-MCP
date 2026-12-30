@@ -1,0 +1,32 @@
+# MVP de Quodix
+
+Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
+
+## Specs
+
+- S1: RF-01 a RF-07, fuentes e indexación.
+- S2: RF-10 a RF-16 con prioridad P0, búsqueda y evidencia.
+- S3: RF-20 a RF-22, citas y verificación.
+- S4: RF-30 a RF-32, historial.
+- S5: RF-40 a RF-45, instalación y diagnóstico.
+- S6: «A medida que avance el desarrollo que se vaya creando/actualizando el archivo README.md con la documentación. Y el archivo AGENTS.md con las instrucciones para los agentes».
+- S7: «El README.md debe estar en ingles y con una versión de español»; «el AGENTS.md solo en ingles».
+
+## Tasks
+
+- [x] T1: configuración, lectura e indexación incremental con `init` y `sync` (S1, S6, S7).
+- [ ] T2: embeddings y búsqueda híbrida con `search` (S2).
+- [ ] T3: reranker y nivel de evidencia (S2).
+- [ ] T4: verificación de citas con `verify` (S3).
+- [ ] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
+- [ ] T6: `link`, `doctor` y `eval` (S5).
+- [ ] T7: pruebas con los agentes de nivel 1, medición final y publicación en npm (S5).
+
+## Log
+
+- L1: el usuario aprobó construir Quodix, incluir el reranker en el MVP y empezar por la lectura e indexación.
+- L2: T1 terminada. `npm run typecheck` y `npm test` pasan en Windows con Node 22; no se probó en macOS ni Linux.
+- L3: pendientes que surgieron en T1:
+  - Autorizar localmente carpetas externas (PRD, sección 8). Por ahora se rechazan todas.
+  - LiteParse puede mezclar el pie de página con una frase que pasa de una columna a otra. Esa frase no se podrá verificar en T4.
+  - Un PDF con algunas páginas escaneadas y otras con texto no genera aviso. Resolver con RF-13 en T2.

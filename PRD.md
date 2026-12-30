@@ -333,7 +333,7 @@ En ambos casos, el índice, el historial y el modelo se guardan en la carpeta de
 - **Sin envíos por parte de Quodix:** no transmite documentos, consultas ni telemetría. La única conexión necesaria descarga el modelo en el primer uso, con verificación de integridad.
 - **Alcance de la privacidad:** los fragmentos que recibe el agente pueden enviarse al proveedor de su LLM. La instalación debe advertirlo.
 - **Contenido no confiable:** los documentos pueden incluir instrucciones maliciosas. Quodix los entrega marcados como datos, pero no puede impedir por completo que el agente las siga.
-- **Límite de carpetas:** se rechazan rutas y enlaces simbólicos fuera del proyecto, salvo autorización local del usuario. Un repositorio clonado no puede concederse ese permiso desde su configuración.
+- **Límite de carpetas:** se rechazan rutas fuera del proyecto, salvo autorización local del usuario, y no se siguen enlaces simbólicos dentro de las carpetas. Un repositorio clonado no puede concederse ese permiso desde su configuración.
 - **Datos en reposo:** el índice y el historial contienen texto sensible sin cifrar. Se restringen al usuario del sistema y se recomienda cifrado de disco.
 - **Borrado:** eliminar un documento quita su texto del índice. Las citas guardadas en el historial permanecen hasta su purga o vencimiento, y la CLI debe informarlo.
 

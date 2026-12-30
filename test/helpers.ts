@@ -1,0 +1,33 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+
+export const repo = fileURLToPath(new URL("../", import.meta.url));
+export const corpus = join(repo, "eval", "corpus");
+
+/** A project folder and a separate user data folder, both deleted after the test. */
+export function createProject(t: TestContext, files: Record<string, string | Buffer> = {}) {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "quodix-test-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "project");
+  const write = (path: string, content: string | Buffer) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  };
+  mkdirSync(join(root, "docs"), { recursive: true });
+  for (const [path, content] of Object.entries(files)) write(path, content);
+
+  const home = join(base, "home");
+  const run = (...args: string[]) => {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      ["--import", import.meta.resolve("tsx"), join(repo, "src", "cli.ts"), ...args],
+      { cwd: root, encoding: "utf8", env: { ...process.env, HOME: home, LOCALAPPDATA: home, XDG_DATA_HOME: home } },
+    );
+    return { status, stdout, stderr };
+  };
+  return { base, root, write, run };
+}

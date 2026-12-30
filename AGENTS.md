@@ -53,6 +53,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 - When an index table changes, increase `INDEX_VERSION` in `src/store.ts`.
 - Never run `quodix link` or a real agent against the user's own configuration while testing. Use temporary homes, confirm the isolation first, and stop if it fails.
 - A project may come from a cloned repository: do not follow its links, do not open its network paths, and show the user what an entry keeps before changing it.
+- `better-sqlite3` stays in version 12. Version 13 tries to compile on Windows, and fails without Visual Studio (WiseLibs/better-sqlite3#1516).
 - Everything imported by `src/` must be in `dependencies`, not in `devDependencies`.
 - Models are pinned to a revision and a checksum. Update both together.
 - Any change to `src/verify.ts` needs a test with a quote that must be rejected. Accepting an altered quote is the worst possible bug.

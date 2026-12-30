@@ -72,7 +72,7 @@ It shows the change, asks before applying it and saves a backup.
 - Codex, Pi and gentle-shell read the entry only if you have marked the project as trusted.
 - For those three agents, the entry is written inside your project (`.codex/` or `.pi/`) with paths of your computer. Do not commit it.
 - For any other agent, `quodix link --print` shows the configuration to copy by hand.
-- The connection has been tested on Windows with Claude Code and Codex. It has not been tested yet with Pi, gentle-shell and Claude Desktop.
+- It has been tested on Windows with Claude Code, Codex, Pi and gentle-shell. It has not been tested with Claude Desktop.
 
 | Tool | Use |
 |---|---|

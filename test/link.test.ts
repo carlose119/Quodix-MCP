@@ -125,7 +125,7 @@ test("without a terminal, link shows the change and applies it only with --yes",
   assert.match(linked.stdout, /linking one also links the other/);
   assert.match(linked.stdout, /do not commit/i);
   assert.doesNotMatch(linked.stdout, /Backup/);
-  assert.deepEqual(json(file), { mcpServers: { quodix: server } });
+  assert.deepEqual(json(file), { mcpServers: { quodix: { ...server, exposure: "direct" } } });
   // gentle-shell reads the same file.
   const other = run("link", "gentle-shell");
   assert.equal(other.status, 0);
@@ -140,7 +140,7 @@ test("in a terminal, link asks before applying the change", (t) => {
     assert.equal(existsSync(file), false);
   }
   assert.equal(answer("y\n", "link", "pi").status, 0);
-  assert.deepEqual(json(file), { mcpServers: { quodix: server } });
+  assert.deepEqual(json(file), { mcpServers: { quodix: { ...server, exposure: "direct" } } });
 });
 
 test("link keeps the other content of a JSON file, with a backup", (t) => {

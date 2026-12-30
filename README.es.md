@@ -72,7 +72,7 @@ Muestra el cambio, pregunta antes de aplicarlo y guarda un respaldo.
 - Codex, Pi y gentle-shell leen la entrada solo si marcaste el proyecto como confiable.
 - En esos tres agentes, la entrada se escribe dentro de tu proyecto (`.codex/` o `.pi/`) con rutas de tu PC. No la subas al repositorio.
 - Para cualquier otro agente, `quodix link --print` muestra la configuración para copiarla a mano.
-- La conexión se probó en Windows con Claude Code y Codex. Todavía no se probó con Pi, gentle-shell ni Claude Desktop.
+- Se probó en Windows con Claude Code, Codex, Pi y gentle-shell. No se probó con Claude Desktop.
 
 | Tool | Uso |
 |---|---|

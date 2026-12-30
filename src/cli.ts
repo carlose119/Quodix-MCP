@@ -2,10 +2,11 @@
 import { parseArgs } from "node:util";
 import { download, EMBEDDER, embedPending, RERANKER } from "./models.ts";
 import { FILE_TYPES } from "./parse.ts";
-import { initProject, loadProject, projectDataDir, projectFolder, UserError } from "./project.ts";
+import { initProject, loadProject, projectDataDir, projectFile, projectFolder, UserError } from "./project.ts";
 import { search } from "./search.ts";
-import { Store, type SearchHit } from "./store.ts";
+import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
+import { verifyQuote } from "./verify.ts";
 
 const HELP = `Usage: quodix <command>
 
@@ -15,6 +16,9 @@ Commands:
   search <question>     Show the passages an agent would receive, and an estimate of the evidence
     --folder <folder>   Search only in this folder
     --type <type>       Search only in pdf, docx, md or txt files
+  verify <quote>        Check that a quote is in the documents, word for word, and where.
+                        Exits with 1 when it is not
+    --file <file>       Check only this file
 
 Run every command from the project folder.
 `;
@@ -75,7 +79,7 @@ const EVIDENCE = {
 const range = (name: string, [first, last]: [number, number]) =>
   first === last ? `${name} ${first}` : `${name}s ${first}-${last}`;
 
-function describeLocation({ path, page, paragraphs, lines, section }: SearchHit): string {
+function describeLocation({ path, page, paragraphs, lines, section }: Location & { path: string; section: string[] }): string {
   return [
     path,
     ...(page ? [`page ${page}`] : []),
@@ -83,6 +87,14 @@ function describeLocation({ path, page, paragraphs, lines, section }: SearchHit)
     ...(lines ? [range("line", lines)] : []),
     ...section.slice(-1),
   ].join(", ");
+}
+
+function warnNotIndexed(indexed: number): void {
+  if (!indexed) warn('No documents are indexed. Run "quodix sync" first.');
+}
+
+function warnIncomplete({ unreadable, partial }: { unreadable: number; partial: number }): void {
+  if (unreadable + partial) warn(`Files not searched completely: ${unreadable + partial}. Run "quodix sync" for details.`);
 }
 
 async function runSearch(args: string[]): Promise<void> {
@@ -102,10 +114,44 @@ async function runSearch(args: string[]): Promise<void> {
     if (results.length) print(results.map((hit) => `${describeLocation(hit)}\n${hit.text}\n`).join("\n"));
     else console.log("No evidence found in the indexed documents.");
     warnings.forEach(warn);
-    if (!coverage.indexed) console.warn('No documents are indexed. Run "quodix sync" first.');
+    warnNotIndexed(coverage.indexed);
     if (coverage.pending) console.warn(`${coverage.pending} documents can only be found by exact words until "quodix sync" finishes.`);
-    const missing = coverage.unreadable + coverage.partial;
-    if (missing) console.warn(`Files not searched completely: ${missing}. Run "quodix sync" for details.`);
+    warnIncomplete(coverage);
+  } finally {
+    store.close();
+  }
+}
+
+const QUOTE = {
+  exact: "Found: the quote is exact.",
+  normalized: "Found: the words are the same. Only spaces, line breaks or quotation marks differ.",
+  not_found: "Not found in the indexed text. If the documents have changed, run \"quodix sync\" first.",
+};
+
+const FILE_WARNINGS = {
+  changed: "The file has changed since it was indexed. Run \"quodix sync\" and check the quote again.",
+  missing: "The file no longer exists.",
+  unknown: "The file could not be read, so it may have changed.",
+};
+
+async function runVerify(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { file: { type: "string" } } });
+  if (!positionals.length) throw new UserError('Missing quote. Example: quodix verify "thirty days"');
+  const project = loadProject(process.cwd());
+  const store = new Store(projectDataDir(project.root));
+  try {
+    const file = values.file === undefined ? undefined : projectFile(project, process.cwd(), values.file);
+    const { status, matches, coverage } = await verifyQuote(project, store, positionals.join(" "), file);
+    print(QUOTE[status]);
+    for (const match of matches) {
+      print(`\n${describeLocation(match)}\n${match.passage}`);
+      if (match.file !== "current") warn(`${match.path}: ${FILE_WARNINGS[match.file]}`);
+    }
+    if (status === "not_found") {
+      warnNotIndexed(coverage.indexed);
+      warnIncomplete(coverage);
+      process.exitCode = 1;
+    }
   } finally {
     store.close();
   }
@@ -115,6 +161,7 @@ async function main([command, ...args]: string[]): Promise<void> {
   if (command === "init") init(args);
   else if (command === "sync") await runSync(args);
   else if (command === "search") await runSearch(args);
+  else if (command === "verify") await runVerify(args);
   else if (!command || command === "--help" || command === "-h") console.log(HELP);
   else throw new UserError(`Unknown command: ${command}\n\n${HELP}`);
 }

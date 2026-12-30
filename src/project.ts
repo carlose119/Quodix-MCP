@@ -74,6 +74,11 @@ export function projectFolder(project: Project, folder: string): string {
   return relative(project.root, resolveFolder(project.root, folder)).replaceAll(sep, "/");
 }
 
+/** Relative to the project, with forward slashes. The file does not need to exist. */
+export function projectFile(project: Project, directory: string, file: string): string {
+  return relative(project.root, resolve(directory, file)).replaceAll(sep, "/");
+}
+
 export function initProject(directory: string, dirs: string[]): string {
   const root = realpathSync.native(directory);
   const file = join(root, CONFIG_FILE);

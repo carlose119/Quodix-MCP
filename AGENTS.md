@@ -6,7 +6,7 @@ Quodix MCP is a local RAG server that gives agents verifiable evidence and citat
 
 The project is in Phase 1 (MVP). `odd/tasks/mvp.md` lists the tasks and their status.
 
-`quodix init`, `quodix sync` and `quodix search` work. Quote verification, history and the MCP server do not exist yet.
+`quodix init`, `quodix sync`, `quodix search` and `quodix verify` work. History and the MCP server do not exist yet.
 
 Commands, from the root:
 
@@ -35,9 +35,11 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/sync.ts` | Finds changes and updates the index |
 | `src/models.ts` | Downloads, checks and runs the local models |
 | `src/search.ts` | Merges text and vector results, reranks them and rates the evidence |
+| `src/verify.ts` | Finds quotes in the indexed text, without models |
 
 - Block text must stay verbatim, because quotes are verified against it. Keep `normalizePunctuation: false` in LiteParse.
 - Models are pinned to a revision and a checksum. Update both together.
+- Any change to `src/verify.ts` needs a test with a quote that must be rejected. Accepting an altered quote is the worst possible bug.
 - `npm test` checks the recall, false alarm and abstention goals of the PRD. Do not lower them to make a change pass.
 - Do not use the `final` questions of `eval/` to tune the search.
 - Test commands through the CLI, as a user would run them.

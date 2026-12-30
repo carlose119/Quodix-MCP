@@ -49,6 +49,7 @@ const reply = (data: Record<string, unknown>) => {
 /** Runs one sync at a time and remembers how the last one ended. */
 class BackgroundSync {
   private running: Promise<void> | undefined;
+  private next: Promise<void> | undefined;
   private report: SyncReport | undefined;
   private error: string | undefined;
 
@@ -56,6 +57,15 @@ class BackgroundSync {
 
   start(): Promise<void> {
     return (this.running ??= this.run().finally(() => (this.running = undefined)));
+  }
+
+  /** The current run may have scanned the folders before the latest changes, so another one follows it. */
+  request(): Promise<void> {
+    if (!this.running) return this.start();
+    return (this.next ??= this.running.then(() => {
+      this.next = undefined;
+      return this.start();
+    }));
   }
 
   private async run(): Promise<void> {
@@ -241,7 +251,7 @@ export function serve(project: Project, version: string): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async () => {
       let timer: NodeJS.Timeout | undefined;
-      await Promise.race([background.start(), new Promise((resolve) => (timer = setTimeout(resolve, SYNC_WAIT_MS)))]);
+      await Promise.race([background.request(), new Promise((resolve) => (timer = setTimeout(resolve, SYNC_WAIT_MS)))]);
       clearTimeout(timer);
       return reply({ ...background.status(), coverage: store.coverage() });
     });

@@ -102,6 +102,19 @@ test("two agents can use the same project at the same time", async (t) => {
   assert.equal((await agents[0]!.call("kb_history")).entries.length, 2);
 });
 
+test("a sync requested during another one includes the files added in between", async (t) => {
+  const project = createProject(t, Object.fromEntries(
+    Array.from({ length: 60 }, (_, i) => [`docs/${i}.md`, `${"El plazo se cuenta en días hábiles. ".repeat(20)} Anexo ${i}.`])));
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  const { call } = await connect(project, true);
+  // The first sync has already scanned the folder, and is still preparing the semantic search.
+  while ((await call("kb_list_documents")).total < 60) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match((await call("kb_list_documents")).warnings.join(), /still being indexed/);
+  project.write("docs/nuevo.md", "Texto nuevo.");
+  while ((await call("kb_sync")).status === "running");
+  assert.equal((await call("kb_verify_quote", { quote: "Texto nuevo." })).status, "exact");
+});
+
 test("the history can be read, purged and turned off", async (t) => {
   const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
   project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
@@ -123,6 +136,9 @@ test("the history can be read, purged and turned off", async (t) => {
 
   assert.equal(run("history", "purge").stderr, "Use either --before <YYYY-MM-DD> or --all\n");
   assert.equal(run("history", "purge", "--before", "2026-13-45").stderr, "Not a date: 2026-13-45. Use YYYY-MM-DD\n");
+  for (const args of [["--before", "2000-01-01"], ["search", "preaviso", "--all"]]) {
+    assert.deepEqual(run("history", ...args), { status: 1, stdout: "", stderr: "--before and --all only work with purge\n" });
+  }
   assert.equal(run("history", "purge", "--before", "2000-01-01").stdout, "0 searches deleted\n");
   assert.equal(run("history", "purge", "--all").stdout, "2 searches deleted\n");
   assert.equal(run("history").stdout, "No searches found.\n");

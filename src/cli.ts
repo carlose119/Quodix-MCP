@@ -178,6 +178,7 @@ function runHistory(args: string[]): void {
   const [action, ...words] = positionals;
   if (action !== undefined && action !== "search" && action !== "purge") throw new UserError(`Unknown history command: ${action}`);
   if (action === "search" && !words.length) throw new UserError('Missing text. Example: quodix history search "notice"');
+  if (action !== "purge" && (values.before !== undefined || values.all)) throw new UserError("--before and --all only work with purge");
   if (action === "purge") {
     if ((values.before === undefined) === !values.all) throw new UserError("Use either --before <YYYY-MM-DD> or --all");
     if (values.before !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(values.before) || Number.isNaN(Date.parse(values.before)))) {

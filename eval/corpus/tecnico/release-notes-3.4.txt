@@ -1,0 +1,17 @@
+ORDERS SERVICE 3.4.0 - RELEASE NOTES
+Released: 2 June 2026
+
+NEW
+- Added partial shipment support for orders with more than one item.
+- Added the ORDER_LOCKED error for orders already in preparation.
+
+FIXED
+- Fixed a race condition that duplicated invoices when two workers processed the same event.
+- Fixed incorrect rounding of discounts in currencies without decimals.
+
+BREAKING CHANGES
+- The minimum supported PostgreSQL version is now 15.
+- The LEGACY_TAX_MODE environment variable was removed.
+
+KNOWN ISSUES
+- CSV exports larger than 200 MB may time out. Split the export by date range.

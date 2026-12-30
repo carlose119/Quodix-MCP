@@ -342,7 +342,7 @@ En ambos casos, el índice, el historial y el modelo se guardan en la carpeta de
 
 ## 9. Evaluación de calidad
 
-El conjunto de pruebas tendrá:
+El conjunto de pruebas ficticio está en [`eval/`](eval/README.md) y debe cumplir estos mínimos:
 
 - entre 20 y 30 documentos, repartidos entre contratos y documentación técnica;
 - al menos 50 preguntas, repartidas entre ambos perfiles;

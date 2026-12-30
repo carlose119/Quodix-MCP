@@ -28,7 +28,7 @@ Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba 
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| 0 | Validación y comparación con alternativas | Pendiente |
+| 0 | Validación y comparación con alternativas | En curso: conjunto de pruebas listo |
 | 1 | MVP | Pendiente |
 | 2 | Uso diario | Pendiente |
 | 3 | Documentos complejos | Pendiente |
@@ -36,6 +36,7 @@ Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba 
 ## Documentación
 
 - [PRD.md](PRD.md): requisitos, arquitectura y roadmap.
+- [eval/README.md](eval/README.md): documentos ficticios y preguntas para medir la calidad.
 - [AGENTS.md](AGENTS.md): instrucciones para agentes de IA que trabajen en este repositorio.
 
 ## Licencia

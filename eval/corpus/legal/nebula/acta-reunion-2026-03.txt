@@ -1,0 +1,15 @@
+ACTA DE REUNIÓN DE SEGUIMIENTO
+Fecha: 18 de marzo de 2026
+Asistentes: Irene Montalvo (Nébula), Tomás Arrieta (Nébula), Lucía Ferrer (Lumbrera)
+
+1. Rescisión
+Nébula propuso ampliar el preaviso de rescisión a sesenta (60) días.
+La propuesta no fue aceptada y no modifica el contrato vigente.
+
+2. Incidente de febrero
+Lumbrera informó una interrupción de 3 horas y 20 minutos ocurrida el 11 de febrero.
+La causa fue un certificado vencido en el balanceador de carga.
+
+3. Próximos pasos
+Lucía Ferrer enviará el plan de renovación de certificados antes del 27 de marzo.
+Tomás Arrieta revisará los créditos correspondientes al mes de febrero.

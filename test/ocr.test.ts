@@ -75,7 +75,8 @@ test("words of a scan keep their order, except when there are columns", () => {
   // The same words are not a table, even if LiteParse says so.
   const table = [{ kind: "table", rows: [[{ text: "un" }]], textItemIndices: [] }] as never[];
   assert.equal(scannedBlocks({ pageNum: 1, width: 495, textItems, blocks: table }).length, 2);
-  const columns = Array.from({ length: 6 }, (_, i) => [item("izquierda", 40, 100 + i * 15, 180, 10), item("derecha", 260, 100 + i * 15, 180, 10)]).flat() as never[];
+  const title = [item("Un título que ocupa", 40, 60, 400, 10), item("dos renglones de ancho", 40, 75, 400, 10)];
+  const columns = Array.from({ length: 6 }, (_, i) => [item("izquierda", 40, 100 + i * 15, 180, 10), item("derecha", 260, 100 + i * 15, 180, 10)]).concat([title]).flat() as never[];
   const column = (value: string, x: number) => ({ kind: "paragraph", text: value, bbox: { x, y: 100, width: 180, height: 90 }, textItemIndices: [] });
   const blocks = [column("izquierda", 40), column("derecha", 260)] as never[];
   assert.deepEqual(scannedBlocks({ pageNum: 1, width: 495, textItems: columns, blocks }).map((block) => block.text), ["izquierda", "derecha"]);

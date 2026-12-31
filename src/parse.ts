@@ -118,7 +118,7 @@ function hasColumns(lines: ScannedLine[], width: number): boolean {
     const crossed = lines.filter(({ words }) => words.some((word) => word.x < x + 3 && word.right > x - 3)).length;
     const split = lines.filter(({ words }) => words.every((word) => word.x >= x + 3 || word.right <= x - 3)
       && words.some((word) => word.right <= x) && words.some((word) => word.x >= x)).length;
-    if (split >= 4 && crossed < split / 4) return true;
+    if (split >= 4 && crossed < split / 2) return true;
   }
   return false;
 }

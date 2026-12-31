@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { openDataDir } from "./data.ts";
 import { History } from "./history.ts";
 import { download, embedPending, RERANKER } from "./models.ts";
-import { CONFIG_FILE, initProject, loadProject, projectDataDir, UserError, type Project } from "./project.ts";
+import { CONFIG_FILE, initProject, loadProject, UserError, type Project } from "./project.ts";
 import { Store } from "./store.ts";
 import { sync, type SyncReport } from "./sync.ts";
 
@@ -104,7 +105,7 @@ export class Session {
       throw new UserError(`Quodix is not set up in ${this.folder}. If the user wants to use it here, ask which folder has their documents and call kb_setup.`);
     }
     const project = loadProject(this.folder);
-    const dataDir = projectDataDir(project.root);
+    const dataDir = openDataDir(project.root);
     const store = new Store(dataDir);
     const { history, warning: historyWarning } = openHistory(project, dataDir);
     const background = new BackgroundSync(project, store);

@@ -19,8 +19,7 @@ test("sync processes only new, changed and deleted files", (t) => {
   const { root, write, run } = createProject(t, { "docs/a.md": "# A\n\nuno", "docs/b.txt": "dos", "docs/image.png": "x" });
   run("init", "--dir", "docs");
   assert.deepEqual(run("sync"), ok("2 added, 0 updated, 0 removed, 0 unchanged\n"));
-  // The index is never written inside the project.
-  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
+  assert.deepEqual(readdirSync(root).sort(), [".quodix", "docs", "quodix.config.json"]);
   assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 2 unchanged\n"));
   write("docs/a.md", "# A\n\ncambio");
   rmSync(join(root, "docs/b.txt"));
@@ -134,10 +133,10 @@ trailer<</Root 1 0 R/Encrypt 3 0 R/ID[(a)(a)]>>
 });
 
 test("a damaged index can be created again without losing the history", (t) => {
-  const { dataDir, run } = createProject(t, { "docs/a.md": "a" });
+  const { root, run } = createProject(t, { "docs/a.md": "a" });
   run("init", "--dir", "docs");
   run("sync");
-  const folder = join(dataDir, "projects", readdirSync(join(dataDir, "projects"))[0]!);
+  const folder = join(root, ".quodix");
   writeFileSync(join(folder, "history.db"), "kept");
   const damaged = { status: 1, stdout: "", stderr: 'The index is damaged. Run "quodix sync --rebuild" to create it again. The history is kept.\n' };
   writeFileSync(join(folder, "index.db"), "damaged".repeat(1000));

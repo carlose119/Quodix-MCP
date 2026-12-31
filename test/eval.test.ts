@@ -24,7 +24,7 @@ const withoutTimes = ({ stdout, ...rest }: { status: number | null; stdout: stri
   ({ ...rest, stdout: stdout.replace(/\d+ ms/g, "N ms") });
 
 test("eval measures the evidence, its rating and the time, per profile", (t) => {
-  const { dataDir, configure, write, run } = createIndexed(t);
+  const { root, configure, write, run } = createIndexed(t);
   write("questions.yaml", `
 unreadable: []
 questions:
@@ -114,7 +114,7 @@ The evidence was not rated, so false alarms and undetected questions were not me
 Search time: p50 N ms, p95 N ms
 `,
   });
-  const files = readdirSync(dataDir, { recursive: true }).map(String);
+  const files = readdirSync(join(root, ".quodix"));
   assert.ok(files.some((file) => file.endsWith("index.db")));
   assert.deepEqual(files.filter((file) => file.includes("history")), []);
 });

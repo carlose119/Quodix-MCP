@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { parse as parseYaml } from "yaml";
 import * as z from "zod";
-import { loadProject, projectDataDir, projectFile, UserError, type Project } from "./project.ts";
+import { openDataDir } from "./data.ts";
+import { loadProject, projectFile, UserError, type Project } from "./project.ts";
 import { search, type Evidence } from "./search.ts";
 import { Store } from "./store.ts";
 import { print, warn } from "./terminal.ts";
@@ -134,7 +135,7 @@ export async function runEval(args: string[]): Promise<void> {
   }
   const project = loadProject(process.cwd());
   const questions = readQuestions(project, file);
-  const store = new Store(projectDataDir(project.root));
+  const store = new Store(openDataDir(project.root));
   try {
     if (!store.coverage().indexed) throw new UserError('No documents are indexed. Run "quodix sync" first.');
     await checkEvidence(project, store, questions);

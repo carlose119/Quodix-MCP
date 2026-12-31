@@ -86,8 +86,7 @@ for (const modern of [true, false]) {
     assert.match((await call("kb_search", { query: "preaviso" })).results[0].quote, /sesenta \(60\)/);
 
     await close();
-    // Nothing is written inside the project.
-    assert.deepEqual(readdirSync(project.root).sort(), ["docs", "quodix.config.json"]);
+    assert.deepEqual(readdirSync(project.root).sort(), [".quodix", "docs", "quodix.config.json"]);
   });
 }
 
@@ -143,17 +142,17 @@ test("the history can be read, purged and turned off", async (t) => {
   assert.equal(run("history", "purge", "--before", "2000-01-01").stdout, "0 searches deleted\n");
   assert.equal(run("history", "purge", "--all").stdout, "2 searches deleted\n");
   assert.equal(run("history").stdout, "No searches found.\n");
-  const files = readdirSync(join(project.dataDir, "projects"), { recursive: true }).map(String).filter((file) => /history\.db/.test(file));
-  for (const file of files) assert.doesNotMatch(readFileSync(join(project.dataDir, "projects", file), "latin1"), /preaviso/);
+  const files = readdirSync(join(project.root, ".quodix")).map(String).filter((file) => /history\.db/.test(file));
+  for (const file of files) assert.doesNotMatch(readFileSync(join(project.root, ".quodix", file), "latin1"), /preaviso/);
 
-  for (const file of files) rmSync(join(project.dataDir, "projects", file));
+  for (const file of files) rmSync(join(project.root, ".quodix", file));
   project.write("docs/a.md", "El preaviso es de treinta días.");
   project.write("quodix.config.json", config({ retrieval: { rerank: false }, history: { enabled: false } }));
   const second = await connect(project, true);
   await second.call("kb_sync");
   await second.call("kb_search", { query: "preaviso" });
   assert.equal((await second.call("kb_history")).enabled, false);
-  assert.ok(files.every((file) => !existsSync(join(project.dataDir, "projects", file))));
+  assert.ok(files.every((file) => !existsSync(join(project.root, ".quodix", file))));
 });
 
 test("an agent connected to all the projects can set up this one", async (t) => {
@@ -171,7 +170,6 @@ test("an agent connected to all the projects can set up this one", async (t) => 
   }
   assert.match((await call("kb_setup", { folders: ["docs", "nope"] })).error, /Folder not found: nope/);
   assert.deepEqual(readdirSync(project.root).sort(), ["docs", "otros"]);
-  assert.equal(existsSync(join(project.dataDir, "projects")), false);
 
   const done = await call("kb_setup", { folders: ["docs"] });
   assert.deepEqual([done.root, done.sync], [project.root, "running"]);
@@ -198,8 +196,7 @@ test("a damaged history does not stop the server or its searches", async (t) => 
   const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
   project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
   project.run("sync");
-  const [folder] = readdirSync(join(project.dataDir, "projects"));
-  writeFileSync(join(project.dataDir, "projects", folder!, "history.db"), "damaged".repeat(1000));
+  writeFileSync(join(project.root, ".quodix", "history.db"), "damaged".repeat(1000));
   const { call } = await connect(project, true);
   await call("kb_sync");
   const { results, warnings } = await call("kb_search", { query: "preaviso" });
@@ -211,8 +208,7 @@ test("a damaged history is not mentioned when the user turned it off", async (t)
   const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
   project.write("quodix.config.json", config({ retrieval: { rerank: false }, history: { enabled: false } }));
   project.run("sync");
-  const [folder] = readdirSync(join(project.dataDir, "projects"));
-  writeFileSync(join(project.dataDir, "projects", folder!, "history.db"), "damaged".repeat(1000));
+  writeFileSync(join(project.root, ".quodix", "history.db"), "damaged".repeat(1000));
   const { call } = await connect(project, true);
   await call("kb_sync");
   assert.deepEqual((await call("kb_search", { query: "preaviso" })).warnings, []);

@@ -3,11 +3,12 @@ import { createReadStream, existsSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
+import { isOwnData, projectDataDir } from "./data.ts";
 import { History } from "./history.ts";
 import { findLinks } from "./link.ts";
 import { EMBEDDER, modelsDir, OCR, RERANKER } from "./models.ts";
 import type { UnreadableReason } from "./parse.ts";
-import { fileState, loadProject, projectDataDir, type Project } from "./project.ts";
+import { fileState, loadProject, type Project } from "./project.ts";
 import { DamagedIndexError, Store } from "./store.ts";
 import { pageRanges, print } from "./terminal.ts";
 
@@ -45,6 +46,9 @@ function checkDataFolder(dataDir: string): void {
 async function checkIndex(project: Project, dataDir: string): Promise<void> {
   // Opening it would create it.
   if (!existsSync(join(dataDir, "index.db"))) return report("warning", 'Index: not created yet. Run "quodix sync".');
+  if (!isOwnData(project.root)) {
+    return report("warning", 'Index: not created on this computer, so it is not used. Run "quodix sync" to create it.');
+  }
   let store: Store | undefined;
   try {
     if (Store.isOutdated(dataDir)) {
@@ -114,10 +118,11 @@ async function checkModel({ name, files }: typeof EMBEDDER): Promise<void> {
   else if (!failed) report("ok", `Model ${name}: complete`);
 }
 
-function checkHistory({ history: { enabled, retentionDays } }: Project, dataDir: string): void {
+function checkHistory(project: Project, dataDir: string): void {
+  const { enabled, retentionDays } = project.history;
   if (!enabled) return report("ok", "History: turned off");
   // Opening it would create it.
-  if (!History.exists(dataDir)) return report("ok", "History: no searches yet");
+  if (!History.exists(dataDir) || !isOwnData(project.root)) return report("ok", "History: no searches yet");
   try {
     new History(dataDir, retentionDays).close();
     report("ok", "History: can be opened");

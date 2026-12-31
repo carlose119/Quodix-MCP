@@ -6,7 +6,7 @@ import ignore from "ignore";
 import { chunkBlocks } from "./chunk.ts";
 import { download, modelsDir, OCR } from "./models.ts";
 import { isSupported, parseDocument, UnreadableError, type LoadOcr, type UnreadableReason } from "./parse.ts";
-import type { Project } from "./project.ts";
+import { DATA_FOLDER, type Project } from "./project.ts";
 import type { DocumentContent, Store } from "./store.ts";
 
 export interface SyncReport {
@@ -43,6 +43,7 @@ function findFiles(project: Project): { files: string[]; links: string[]; failed
     for (const entry of entries) {
       const absolute = join(directory, entry.name);
       const path = relative(project.root, absolute).replaceAll(sep, "/");
+      if (path === DATA_FOLDER) continue;
       if (rules.ignores(entry.isDirectory() ? `${path}/` : path)) continue;
       if (entry.isSymbolicLink()) links.add(path);
       else if (entry.isDirectory()) walk(absolute);

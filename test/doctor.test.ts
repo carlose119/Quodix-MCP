@@ -22,7 +22,7 @@ function setUp(t: TestContext, files: Record<string, string>, config: object = {
     assert.match(lines.at(-1)!, /^(ok|warning|problem) +.*agent/i);
     return { status, lines: lines.filter((line) => !/^\w+ +(Agent|No agent)/.test(line)) };
   };
-  const indexFolder = () => join(project.dataDir, "projects", readdirSync(join(project.dataDir, "projects"))[0]!);
+  const indexFolder = () => join(project.root, ".quodix");
   return { ...project, doctor, indexFolder };
 }
 
@@ -49,18 +49,18 @@ test("doctor finds nothing wrong in a healthy project and changes nothing", (t) 
       HISTORY,
     ],
   });
-  assert.deepEqual(readdirSync(indexFolder()), ["index.db"]);
+  assert.deepEqual(readdirSync(indexFolder()).sort(), [".gitignore", "index.db", "owner"]);
   assert.deepEqual(readFileSync(join(indexFolder(), "index.db")), index);
-  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
+  assert.deepEqual(readdirSync(root).sort(), [".quodix", "docs", "quodix.config.json"]);
 });
 
 test("doctor does not create the index of a project that was never synced", (t) => {
-  const { dataDir, doctor } = setUp(t, { "docs/a.md": "uno" });
+  const { root, dataDir, doctor } = setUp(t, { "docs/a.md": "uno" });
   assert.deepEqual(doctor(), {
     status: 0,
     lines: [
       CONFIGURATION,
-      writable(dataDir),
+      writable(root),
       'warning Index: not created yet. Run "quodix sync".',
       MODEL,
       OCR_MODEL,
@@ -68,6 +68,7 @@ test("doctor does not create the index of a project that was never synced", (t) 
     ],
   });
   assert.deepEqual(readdirSync(dataDir), ["models"]);
+  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
 });
 
 test("doctor stops at a wrong configuration and rejects arguments", (t) => {
@@ -88,13 +89,13 @@ test("doctor stops at a wrong configuration and rejects arguments", (t) => {
 });
 
 test("doctor reports a data folder that cannot be written", { skip: ignoresPermissions }, (t) => {
-  const { dataDir, doctor } = setUp(t, {});
+  const { root, doctor } = setUp(t, {});
   const windows = process.platform === "win32";
-  if (windows) execFileSync("icacls", [dataDir, "/deny", "*S-1-1-0:(WD,AD)"]);
-  else chmodSync(dataDir, 0o555);
+  if (windows) execFileSync("icacls", [root, "/deny", "*S-1-1-0:(WD,AD)"]);
+  else chmodSync(root, 0o555);
   const { status, lines } = doctor();
-  if (windows) execFileSync("icacls", [dataDir, "/remove:d", "*S-1-1-0"]);
-  else chmodSync(dataDir, 0o755);
+  if (windows) execFileSync("icacls", [root, "/remove:d", "*S-1-1-0"]);
+  else chmodSync(root, 0o755);
   assert.equal(status, 1);
   assert.match(lines[1]!, /^problem Data folder: E(PERM|ACCES).* Give your user permission to write in it\.$/);
   // The other checks continue.
@@ -225,10 +226,10 @@ test("doctor checks the history only when it is turned on", (t) => {
 });
 
 test("doctor does not empty an index from an older version", (t) => {
-  const { dataDir, write, run } = createProject(t, { "docs/a.md": "a" });
+  const { root, write, run } = createProject(t, { "docs/a.md": "a" });
   write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { rerank: false } }));
   run("sync");
-  const file = join(dataDir, "projects", readdirSync(join(dataDir, "projects"))[0]!, "index.db");
+  const file = join(root, ".quodix", "index.db");
   const open = () => new Database(file);
   let index = open();
   index.pragma("user_version = 1");

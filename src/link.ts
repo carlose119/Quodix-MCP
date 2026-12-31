@@ -14,6 +14,8 @@ import { print } from "./terminal.ts";
 export interface AgentLink {
   /** Name used in "quodix link <agent>". */
   agent: string;
+  /** The entry works in every project, not only in this one. */
+  global?: true;
   /** Undefined when the entry can work. Otherwise, it says how to fix it. */
   problem?: string;
 }
@@ -27,17 +29,20 @@ type Servers = Record<string, unknown>;
 
 interface Agent {
   file: (project: Project) => string;
+  /** The entry of the user for all their projects. The agent starts it in the folder of each one. */
+  global?: { file: () => string; note?: string };
   /** The file is in the project, so a cloned repository may have prepared it. */
   inProject?: boolean;
   /** Settings for a new entry. The user can change them later. */
   defaults?: Record<string, string>;
-  readServers: (text: string, project: Project) => Servers;
+  /** Without a project, reads the entries for all of them. */
+  readServers: (text: string, project?: Project) => Servers;
   notes: string[];
 }
 
 const LOCAL_PATHS = "The file has paths of this computer: do not commit it, nor its backups.";
 
-const PI: Agent = {
+const PI: Omit<Agent, "global"> = {
   file: (project) => join(project.root, ".pi", "mcp.json"),
   inProject: true,
   readServers: readJsonServers,
@@ -53,7 +58,9 @@ const PI: Agent = {
 const AGENTS: Record<string, Agent> = {
   "claude-code": {
     file: claudeFile,
+    global: { file: claudeFile },
     readServers: (text, project) => {
+      if (!project) return readJsonServers(text);
       const projects = asObject(parseJson(text).projects ?? {}, "projects");
       return asObject(asObject(projects[claudeKey(project.root)] ?? {}, "projects").mcpServers ?? {}, "mcpServers");
     },
@@ -62,11 +69,18 @@ const AGENTS: Record<string, Agent> = {
   codex: {
     file: (project) => join(project.root, ".codex", "config.toml"),
     inProject: true,
+    global: { file: () => join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml") },
     readServers: readTomlServers,
     notes: ["Codex reads this file only if you have marked the project as trusted.", LOCAL_PATHS],
   },
-  pi: PI,
-  "gentle-shell": PI,
+  pi: { ...PI, global: { file: () => join(piHome(), "mcp.json") } },
+  "gentle-shell": {
+    ...PI,
+    global: {
+      file: () => join(process.env.GENTLE_SHELL_HOME || join(homedir(), ".gentle-shell", "agent"), "mcp.json"),
+      note: "This is the default folder of gentle-shell. If you chose another one, set GENTLE_SHELL_HOME and link it again.",
+    },
+  },
   "claude-desktop": {
     file: desktopFile,
     readServers: readJsonServers,
@@ -75,6 +89,11 @@ const AGENTS: Record<string, Agent> = {
 };
 
 const AGENT_NAMES = "claude-code, codex, pi, gentle-shell or claude-desktop";
+
+/** Inside gentle-shell, PI_CODING_AGENT_DIR is the folder of gentle-shell and the other variable has the one of Pi. */
+function piHome(): string {
+  return process.env.GENTLE_SHELL_USER_PI_HOME || process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+}
 
 function claudeFile(): string {
   return join(process.env.CLAUDE_CONFIG_DIR || homedir(), ".claude.json");
@@ -285,10 +304,10 @@ function otherSettings(agent: string, text: string, name: string): string[] {
   });
 }
 
-function serverFor(project: Project, command = "node"): Server {
+function serverFor(project: Project | undefined, command = "node"): Server {
   // Not the npm command: on Windows it is a .cmd file, which some agents cannot start.
   const cli = join(dirname(fileURLToPath(import.meta.url)), `cli${extname(import.meta.url)}`);
-  return { command, args: [cli, "serve", "--project", project.root] };
+  return { command, args: [cli, "serve", ...(project ? ["--project", project.root] : [])] };
 }
 
 function asServer(value: unknown): Server | undefined {
@@ -315,8 +334,8 @@ function isFor(project: Project, server: Server): boolean {
 }
 
 /** Claude Desktop has one list for all projects, so the name must be different in each one. */
-function serverName(agent: string, project: Project, servers: Servers): string {
-  if (agent !== "claude-desktop") return "quodix";
+function serverName(agent: string, project: Project | undefined, servers: Servers): string {
+  if (agent !== "claude-desktop" || !project) return "quodix";
   const current = Object.keys(servers).find((name) => {
     const server = name.startsWith("quodix-") && asServer(servers[name]);
     return server && linkedProject(server) !== undefined && isFor(project, server);
@@ -326,28 +345,37 @@ function serverName(agent: string, project: Project, servers: Servers): string {
   return ["quodix", ...(slug ? [slug] : []), createHash("sha256").update(project.root).digest("hex").slice(0, 8)].join("-");
 }
 
-/** Agents whose configuration has an entry for this project. "problem" explains an entry that cannot work. */
+function findEntry(project: Project, agent: string, isGlobal: boolean): AgentLink | undefined {
+  const { file: locate, readServers, inProject, global } = AGENTS[agent]!;
+  if (isGlobal && !global) return undefined;
+  const file = isGlobal ? global!.file() : locate(project);
+  const link: AgentLink = isGlobal ? { agent, global: true } : { agent };
+  const again = `Run "quodix link ${agent}${isGlobal ? " --global" : ""}" again.`;
+  try {
+    if (inProject && !isGlobal) rejectLinks(file);
+    const text = readText(file);
+    const servers = text === undefined ? {} : readServers(text, isGlobal ? undefined : project);
+    const server = asServer(servers[serverName(agent, project, servers)]);
+    if (!server) return undefined;
+    const linked = linkedProject(server);
+    // An entry written by hand for all the projects, which always opens another one.
+    if (isGlobal && linked !== undefined && linked !== project.root) return undefined;
+    const paths = [server.command, ...server.args.slice(0, Math.max(0, server.args.indexOf("serve")))];
+    const network = [...paths, linked ?? ""]
+      .find((path) => path !== project.root && path !== serverFor(project).args[0] && isNetworkPath(path));
+    if (network) return { ...link, problem: `it uses a network path, which was not opened: ${network}. ${again}` };
+    if (!isFor(project, server)) return { ...link, problem: `it is connected to another project: ${linked}. ${again}` };
+    const missing = paths.find((path) => isAbsolute(path) && !existsSync(path));
+    return missing === undefined ? link : { ...link, problem: `it uses a file that no longer exists: ${missing}. ${again}` };
+  } catch (error) {
+    return { ...link, problem: `${file} cannot be read: ${(error as Error).message}. Fix the file by hand.` };
+  }
+}
+
+/** Agents connected to this project. "problem" explains an entry that cannot work. */
 export function findLinks(project: Project): AgentLink[] {
-  return Object.entries(AGENTS).flatMap(([agent, { file: locate, readServers, inProject }]) => {
-    const file = locate(project);
-    const again = `Run "quodix link ${agent}" again.`;
-    try {
-      if (inProject) rejectLinks(file);
-      const text = readText(file);
-      const servers = text === undefined ? {} : readServers(text, project);
-      const server = asServer(servers[serverName(agent, project, servers)]);
-      if (!server) return [];
-      const paths = [server.command, ...server.args.slice(0, Math.max(0, server.args.indexOf("serve")))];
-      const network = [...paths, linkedProject(server) ?? ""]
-        .find((path) => path !== project.root && path !== serverFor(project).args[0] && isNetworkPath(path));
-      if (network) return [{ agent, problem: `it uses a network path, which was not opened: ${network}. ${again}` }];
-      if (!isFor(project, server)) return [{ agent, problem: `it is connected to another project: ${linkedProject(server)}. ${again}` }];
-      const missing = paths.find((path) => isAbsolute(path) && !existsSync(path));
-      return [missing === undefined ? { agent } : { agent, problem: `it uses a file that no longer exists: ${missing}. ${again}` }];
-    } catch (error) {
-      return [{ agent, problem: `${file} cannot be read: ${(error as Error).message}. Fix the file by hand.` }];
-    }
-  });
+  // The agents use the entry of the project instead of the global one.
+  return Object.keys(AGENTS).flatMap((agent) => findEntry(project, agent, false) ?? findEntry(project, agent, true) ?? []);
 }
 
 const commandLine = (words: string[]) => words.map((word) => (/^[\w@%+=:,./\\-]+$/.test(word) ? word : `"${word}"`)).join(" ");
@@ -428,9 +456,9 @@ function confirm(): Promise<boolean> {
 
 export async function runLink(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
-    args, allowPositionals: true, options: { yes: { type: "boolean" }, print: { type: "boolean" } },
+    args, allowPositionals: true, options: { yes: { type: "boolean" }, print: { type: "boolean" }, global: { type: "boolean" } },
   });
-  const project = loadProject(process.cwd());
+  const project = values.global ? undefined : loadProject(process.cwd());
   const [name, ...rest] = positionals;
   if (values.print) {
     if (name !== undefined) throw new UserError("--print shows the configuration for any agent. Use it without an agent name");
@@ -441,8 +469,12 @@ export async function runLink(args: string[]): Promise<void> {
   if (rest.length) throw new UserError("Link one agent at a time");
   if (!Object.hasOwn(AGENTS, name)) throw new UserError(`Unknown agent: ${name}. Use ${AGENT_NAMES}`);
 
-  const { file: locate, readServers, notes, inProject, defaults } = AGENTS[name]!;
-  const file = locate(project);
+  const { file: locate, global, readServers, notes, inProject, defaults } = AGENTS[name]!;
+  if (!project && !global) {
+    throw new UserError(`${name} does not work in project folders, so it cannot have a global connection. Run "quodix link ${name}" in each project.`);
+  }
+  const file = project ? locate(project) : global!.file();
+  const reach = project ? "this project" : "all your projects";
   const server = serverFor(project, name === "claude-desktop" ? process.execPath : undefined);
   let before: string | undefined;
   let after = "";
@@ -450,7 +482,7 @@ export async function runLink(args: string[]): Promise<void> {
   let current: unknown;
   let kept: string[] = [];
   try {
-    if (inProject) rejectLinks(file);
+    if (inProject && project) rejectLinks(file);
     before = readText(file);
     const servers = before === undefined ? {} : readServers(before, project);
     entry = serverName(name, project, servers);
@@ -459,7 +491,7 @@ export async function runLink(args: string[]): Promise<void> {
     if (before !== undefined && name !== "claude-code") kept = otherSettings(name, before, entry);
     const { command, args } = asServer(current) ?? {};
     if (JSON.stringify({ command, args }) === JSON.stringify(server)) {
-      print(`${name} is already connected to this project in ${file}`);
+      print(`${name} is already connected to ${reach} in ${file}`);
       if (kept.length) print(`The entry has other settings, check them:\n  ${kept.join("\n  ")}`);
       return;
     }
@@ -470,7 +502,7 @@ export async function runLink(args: string[]): Promise<void> {
   }
 
   const claude = name === "claude-code" ? findClaude() : undefined;
-  const scope = ["--scope", "local", entry];
+  const scope = ["--scope", project ? "local" : "user", entry];
   const commands = [
     // Claude Code does not replace an entry with the same name.
     ...(current === undefined ? [] : [["mcp", "remove", ...scope]]),
@@ -486,7 +518,11 @@ export async function runLink(args: string[]): Promise<void> {
   if (old) print(`It replaces: ${commandLine([old.command, ...old.args])}`);
   if (kept.length) print(`It keeps these settings, check them:\n  ${kept.join("\n  ")}`);
   if (claude) checkClaudeCommands(claude, commands);
-  notes.forEach(print);
+  if (project) notes.forEach(print);
+  else {
+    print("Each project only sees its own documents. Where Quodix is not set up, ask the agent to do it or run \"quodix init\".");
+    if (global!.note) print(global!.note);
+  }
 
   if (!values.yes) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -502,7 +538,7 @@ export async function runLink(args: string[]): Promise<void> {
     if (claude) {
       commands.forEach((words, index) => {
         try {
-          runClaude(claude, words, project.root);
+          runClaude(claude, words, project?.root ?? homedir());
         } catch (error) {
           if (!index) throw error;
           throw new UserError(`${(error as Error).message}. The previous entry was removed. You can recover it from ${backup}`);
@@ -513,5 +549,5 @@ export async function runLink(args: string[]): Promise<void> {
     if (error instanceof UserError) throw error;
     throw new UserError(`${file} could not be changed: ${(error as Error).message}`);
   }
-  print(`${name} is now connected to this project.`);
+  print(`${name} is now connected to ${reach}.`);
 }

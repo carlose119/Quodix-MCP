@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
@@ -10,11 +10,13 @@ import { createProject } from "./helpers.ts";
 const CONTRACT = "# Contrato\n\n## 1. Objeto\n\nServicios de soporte.\n\n## 2. Rescisión\n\nEl preaviso es de treinta (30) días corridos.\n\n## 3. Pago\n\nA cuarenta días.";
 const config = (extra: object = {}) => JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], ...extra });
 
-async function connect(project: ReturnType<typeof createProject>, modern: boolean) {
+/** Without a project, as an agent connected to all of them: it starts the server in the folder where it is open. */
+async function connect(project: ReturnType<typeof createProject>, modern: boolean, isGlobal = false) {
   const client = new Client({ name: modern ? "modern-agent" : "legacy-agent", version: "1" },
     { versionNegotiation: { mode: modern ? { pin: "2026-07-28" } : "legacy" } });
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [...project.cliArgs, "serve", "--project", project.root], cwd: project.base, env: project.env, stderr: "ignore",
+    command: process.execPath, args: [...project.cliArgs, "serve", ...(isGlobal ? [] : ["--project", project.root])],
+    cwd: isGlobal ? project.root : project.base, env: project.env, stderr: "ignore",
   }));
   let open = true;
   const close = async () => {
@@ -40,7 +42,7 @@ for (const modern of [true, false]) {
     assert.equal(client.getProtocolEra(), modern ? "modern" : "legacy");
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(),
-      ["kb_get_source", "kb_history", "kb_list_documents", "kb_search", "kb_sync", "kb_verify_quote"]);
+      ["kb_get_source", "kb_history", "kb_list_documents", "kb_search", "kb_setup", "kb_sync", "kb_verify_quote"]);
     // The project is fixed when the server starts.
     assert.ok(!JSON.stringify(tools).includes("project_id"));
 
@@ -152,6 +154,43 @@ test("the history can be read, purged and turned off", async (t) => {
   await second.call("kb_search", { query: "preaviso" });
   assert.equal((await second.call("kb_history")).enabled, false);
   assert.ok(files.every((file) => !existsSync(join(project.dataDir, "projects", file))));
+});
+
+test("an agent connected to all the projects can set up this one", async (t) => {
+  const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días.", "otros/b.md": "Privado." });
+  mkdirSync(join(project.base, "secret"));
+  const { client, call } = await connect(project, true, true);
+  assert.match(client.getInstructions()!, /not set up in this folder/);
+  for (const [tool, args] of [["kb_search", { query: "x" }], ["kb_verify_quote", { quote: "x" }], ["kb_get_source", { citation_id: "x" }],
+    ["kb_list_documents", {}], ["kb_history", {}], ["kb_sync", {}]] as const) {
+    assert.match((await call(tool, args)).error, /Quodix is not set up in .*project\. .* call kb_setup\./, tool);
+  }
+  // The folders must be inside the project.
+  for (const folder of ["../secret", join(project.base, "secret")]) {
+    assert.match((await call("kb_setup", { folders: [folder] })).error, /Folder is outside the project/);
+  }
+  assert.match((await call("kb_setup", { folders: ["docs", "nope"] })).error, /Folder not found: nope/);
+  assert.deepEqual(readdirSync(project.root).sort(), ["docs", "otros"]);
+  assert.equal(existsSync(join(project.dataDir, "projects")), false);
+
+  const done = await call("kb_setup", { folders: ["docs"] });
+  assert.deepEqual([done.root, done.sync], [project.root, "running"]);
+  assert.deepEqual(JSON.parse(readFileSync(join(project.root, "quodix.config.json"), "utf8")),
+    { project_name: "project", knowledge_dirs: ["./docs"] });
+  while ((await call("kb_sync")).status === "running");
+  assert.equal((await call("kb_search", { query: "preaviso" })).results[0].path, "docs/a.md");
+  assert.equal((await call("kb_verify_quote", { quote: "Privado." })).status, "not_found");
+  assert.match((await call("kb_setup", { folders: ["otros"] })).error, /already set up here/);
+});
+
+test("a server that was waiting uses the configuration created in a terminal", async (t) => {
+  const project = createProject(t, { "docs/a.md": "Texto." });
+  const { call } = await connect(project, false, true);
+  assert.match((await call("kb_sync")).error, /not set up/);
+  project.write("quodix.config.json", "{");
+  assert.match((await call("kb_sync")).error, /not valid JSON/);
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  assert.equal((await call("kb_sync")).coverage.indexed, 1);
 });
 
 test("a damaged history does not stop the server or its searches", async (t) => {

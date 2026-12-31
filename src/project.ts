@@ -108,7 +108,7 @@ export function initProject(directory: string, dirs: string[]): string {
     const rel = relative(root, resolveFolder(root, dir)).replaceAll(sep, "/");
     return rel ? `./${rel}` : ".";
   });
-  writeFileSync(file, `${JSON.stringify({ project_name: basename(root), knowledge_dirs: knowledgeDirs }, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify({ project_name: basename(root) || "project", knowledge_dirs: knowledgeDirs }, null, 2)}\n`, { flag: "wx" });
   return file;
 }
 

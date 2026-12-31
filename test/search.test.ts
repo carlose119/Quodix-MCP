@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -186,6 +186,20 @@ test("a file that another process finished downloading first is kept", async (t)
   const sha256 = createHash("sha256").update("content").digest("hex");
   await download({ name: "fake", url, files: { "model.onnx": sha256 } }, join(base, "models"));
   assert.deepEqual(readdirSync(join(base, "models", "fake")), ["model.onnx"]);
+});
+
+test("abandoned downloads are deleted, but not the ones in progress", async (t) => {
+  const { base } = createProject(t);
+  const folder = join(base, "models", "fake");
+  mkdirSync(folder, { recursive: true });
+  for (const name of ["model.onnx.1.part", "model.onnx.2.part", "other.txt"]) writeFileSync(join(folder, name), "x");
+  const hourAgo = new Date(Date.now() - 3_600_000);
+  for (const name of ["model.onnx.1.part", "other.txt"]) utimesSync(join(folder, name), hourAgo, hourAgo);
+  const server = createServer((_, response) => response.end("content")).listen(0);
+  t.after(() => server.close());
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  await download({ name: "fake", url, files: { "model.onnx": createHash("sha256").update("content").digest("hex") } }, join(base, "models"));
+  assert.deepEqual(readdirSync(folder).sort(), ["model.onnx", "model.onnx.2.part", "other.txt"]);
 });
 
 test("a model file with a wrong checksum is discarded", async (t) => {

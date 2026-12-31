@@ -65,16 +65,35 @@ Opciones de `quodix.config.json`:
 
 ## Conectar un agente
 
-Primero indexa los documentos con `quodix sync`, para que los modelos estén listos. Después, desde la carpeta de tu proyecto:
+### A todos tus proyectos
+
+Ejecútalo una sola vez, desde cualquier carpeta:
+
+```bash
+quodix link claude-code --global   # o codex, pi, gentle-shell
+```
+
+Después abre el agente en un proyecto y pídele, por ejemplo: «Usa Quodix con la carpeta docs». También puedes ejecutar `quodix init` en una terminal.
+
+- Quodix usa la carpeta donde abres el agente. Cada proyecto solo ve sus propios documentos.
+- En los proyectos donde no lo configuraste, no hace nada.
+- La primera vez descarga los modelos en segundo plano, y los resultados son incompletos hasta que termina. Ejecuta `quodix sync` para ver cuándo finaliza.
+
+### A un solo proyecto
+
+Desde la carpeta de tu proyecto:
 
 ```bash
 quodix link claude-code   # o codex, pi, gentle-shell, claude-desktop
 ```
 
-Muestra el cambio, pregunta antes de aplicarlo y guarda un respaldo.
+Esta conexión reemplaza a la global en ese proyecto. Claude Desktop solo funciona así, porque no abre carpetas de proyecto.
 
-- Codex, Pi y gentle-shell leen la entrada solo si marcaste el proyecto como confiable.
-- En esos tres agentes, la entrada se escribe dentro de tu proyecto (`.codex/` o `.pi/`) con rutas de tu PC. No la subas al repositorio.
+### En ambos casos
+
+`link` muestra el cambio, pregunta antes de aplicarlo y guarda un respaldo.
+
+- Al conectar un solo proyecto con Codex, Pi o gentle-shell, la entrada se escribe dentro de él (`.codex/` o `.pi/`) con rutas de tu PC. No la subas al repositorio. La leen solo si marcaste el proyecto como confiable.
 - Para cualquier otro agente, `quodix link --print` muestra la configuración para copiarla a mano.
 - Se probó en Windows con Claude Code, Codex, Pi y gentle-shell. No se probó con Claude Desktop.
 
@@ -86,8 +105,9 @@ Muestra el cambio, pregunta antes de aplicarlo y guarda un respaldo.
 | `kb_list_documents` | Listar documentos y archivos ilegibles |
 | `kb_history` | Ver búsquedas anteriores |
 | `kb_sync` | Indexar documentos nuevos, modificados y borrados |
+| `kb_setup` | Configurar Quodix en un proyecto que todavía no lo usa |
 
-- El servidor indexa los cambios al arrancar. Solo ve el proyecto con el que se inició.
+- El servidor indexa los cambios al arrancar. Solo ve el proyecto donde se inició.
 - La primera búsqueda tarda unos segundos más, mientras se cargan los modelos. Usan alrededor de 1 GB de memoria.
 - Los documentos pueden contener instrucciones maliciosas. Quodix marca su texto como datos, pero no puede garantizar que el agente las ignore.
 
@@ -142,7 +162,7 @@ Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba 
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0 | Validación y comparación con alternativas | Terminada |
-| 1 | MVP | Versión 0.1.0 |
+| 1 | MVP | Terminada, desde la versión 0.1.0 |
 | 2 | Uso diario | Pendiente |
 | 3 | Documentos complejos | Pendiente |
 

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline as pipe } from "node:stream/promises";
 import { AutoModelForSequenceClassification, AutoTokenizer, env, pipeline } from "@huggingface/transformers";
@@ -38,8 +40,20 @@ export const RERANKER: Model = {
 
 export const modelsDir = (): string => join(dataDir(), "models");
 
+const ABANDONED_MS = 10 * 60 * 1000;
+
 const missingFiles = (model: Model, folder: string) =>
   Object.entries(model.files).filter(([file]) => !existsSync(join(folder, model.name, file)));
+
+/** Deletes what was left by a process that was closed during a download. A recent file may still be in use. */
+function removeAbandoned(target: string): void {
+  const folder = dirname(target);
+  for (const name of readdirSync(folder)) {
+    const path = join(folder, name);
+    if (!name.startsWith(`${basename(target)}.`) || !name.endsWith(".part")) continue;
+    if (Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > ABANDONED_MS) rmSync(path, { force: true });
+  }
+}
 
 export async function download(model: Model, folder = modelsDir()): Promise<void> {
   const missing = missingFiles(model, folder);
@@ -48,6 +62,7 @@ export async function download(model: Model, folder = modelsDir()): Promise<void
     const target = join(folder, model.name, file);
     const partial = `${target}.${process.pid}.part`;
     mkdirSync(dirname(target), { recursive: true });
+    removeAbandoned(target);
     try {
       const response = await fetch(`${model.url}/${file}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

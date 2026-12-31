@@ -128,9 +128,9 @@ function checkHistory({ history: { enabled, retentionDays } }: Project, dataDir:
 function checkAgents(project: Project): void {
   const links = findLinks(project);
   if (!links.length) report("warning", 'No agent is connected to this project. Run "quodix link <agent>".');
-  for (const { agent, problem } of links) {
+  for (const { agent, global, problem } of links) {
     if (problem) report("problem", `Agent ${agent}: ${problem}`);
-    else report("ok", `Agent ${agent}: connected`);
+    else report("ok", `Agent ${agent}: connected${global ? " to all your projects" : ""}`);
   }
 }
 

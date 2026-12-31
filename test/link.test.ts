@@ -16,9 +16,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const file = process.env.CLAUDE_CONFIG_DIR + "/.claude.json";
 const config = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 const key = process.env.FAKE_KEY ?? process.cwd().replaceAll("\\\\", "/");
-const servers = (((config.projects ??= {})[key] ??= {}).mcpServers ??= {});
-const [mcp, action, scope, local, name, dashes, command, ...args] = process.argv.slice(2);
-if (mcp !== "mcp" || scope !== "--scope" || local !== "local") process.exit(2);
+const [mcp, action, scope, reach, name, dashes, command, ...args] = process.argv.slice(2);
+if (mcp !== "mcp" || scope !== "--scope" || !["local", "user"].includes(reach)) process.exit(2);
+const servers = reach === "user" ? (config.mcpServers ??= {}) : (((config.projects ??= {})[key] ??= {}).mcpServers ??= {});
 if (action === "add" && (dashes !== "--" || name in servers)) process.exit(3);
 if (action === "remove" && !(name in servers)) process.exit(4);
 if (action === "add") servers[name] = { type: "stdio", command, args, env: {} };
@@ -48,6 +48,11 @@ function createLinked(t: TestContext, folder = "project") {
   return {
     base, root, env,
     claudeFile: join(claudeDir, ".claude.json"),
+    globalFiles: {
+      codex: join(inherited.CODEX_HOME!, "config.toml"),
+      pi: join(inherited.PI_CODING_AGENT_DIR!, "mcp.json"),
+      "gentle-shell": join(inherited.GENTLE_SHELL_HOME!, "mcp.json"),
+    },
     desktopFile: join(desktop, "claude_desktop_config.json"),
     server: { command: "node", args: [cli, "serve", "--project", root] },
     run: (...args: string[]) => start(root, [], args),
@@ -437,4 +442,40 @@ test("when Claude Code fails after removing the old entry, link says where it is
   const { status, stderr } = run("link", "claude-code", "--yes");
   assert.equal(status, 1);
   assert.match(stderr, /The previous entry was removed\. You can recover it from .*\.claude\.json\.quodix-backup\n$/);
+});
+
+test("link --global connects an agent to all the projects, from any folder", (t) => {
+  const { base, root, claudeFile, globalFiles, run, runIn, links, installClaude } = createLinked(t);
+  installClaude();
+  const server = { command: "node", args: [cli, "serve"] };
+  assert.deepEqual(JSON.parse(runIn(base, "link", "--global", "--print").stdout), { mcpServers: { quodix: server } });
+  put(globalFiles.pi, JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+
+  for (const agent of ["claude-code", "codex", "pi", "gentle-shell"]) {
+    const { status, stdout } = runIn(base, "link", agent, "--global", "--yes");
+    assert.equal(status, 0, agent);
+    assert.match(stdout, /Each project only sees its own documents\.[^]* is now connected to all your projects\.\n$/);
+    assert.match(runIn(base, "link", agent, "--global", "--yes").stdout, /already connected to all your projects/);
+  }
+  assert.deepEqual(json(claudeFile).mcpServers.quodix.args, server.args);
+  assert.ok(text(globalFiles.codex).startsWith("[mcp_servers.quodix]\n"));
+  assert.deepEqual(json(globalFiles.pi).mcpServers, { other: { command: "x" }, quodix: { exposure: "direct", ...server } });
+  assert.deepEqual(json(globalFiles["gentle-shell"]).mcpServers, { quodix: { exposure: "direct", ...server } });
+  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
+
+  const everywhere = ["claude-code", "codex", "pi", "gentle-shell"].map((agent) => ({ agent, global: true }));
+  assert.deepEqual(links(), everywhere);
+  // The agents prefer the entry of the project.
+  run("link", "codex", "--yes");
+  assert.deepEqual(links()[1], { agent: "codex" });
+  put(globalFiles.pi, JSON.stringify({ mcpServers: { quodix: { command: "node", args: [join(base, "gone.js"), "serve"] } } }));
+  assert.match(links()[2]!.problem!, /no longer exists: .*gone\.js\. Run "quodix link pi --global" again\.$/);
+});
+
+test("Claude Desktop cannot be connected to all the projects", (t) => {
+  const { base, desktopFile, runIn } = createLinked(t);
+  const { status, stderr } = runIn(base, "link", "claude-desktop", "--global", "--yes");
+  assert.equal(status, 1);
+  assert.match(stderr, /^claude-desktop does not work in project folders/);
+  assert.equal(existsSync(desktopFile), false);
 });

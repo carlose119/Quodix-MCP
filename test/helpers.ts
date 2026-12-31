@@ -21,6 +21,9 @@ export function denyAccess(path: string): () => void {
   return () => chmodSync(path, 0o755);
 }
 
+/** Stops a command that hangs, so that its test fails and says which one it was. */
+export const COMMAND_TIMEOUT = 120_000;
+
 /** A project folder and a separate user data folder, both deleted after the test. */
 export function createProject(t: TestContext, files: Record<string, string | Buffer> = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "quodix-test-")));
@@ -49,7 +52,7 @@ export function createProject(t: TestContext, files: Record<string, string | Buf
     ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_DATA_HOME: home, CLAUDE_CONFIG_DIR: home,
   } as Record<string, string>;
   const run = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [...cliArgs, ...args], { cwd: root, encoding: "utf8", env });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...cliArgs, ...args], { cwd: root, encoding: "utf8", env, timeout: COMMAND_TIMEOUT });
     return { status, stdout, stderr };
   };
   return { base, root, dataHome: home, dataDir, cliArgs, env, cleanups, write, run };

@@ -15,6 +15,7 @@ const UNREADABLE: Record<UnreadableReason, string> = {
   encrypted: "It is password-protected. Replace it with a copy without a password.",
   corrupt: "It is damaged or not a valid file. Replace it with a good copy.",
   no_text: "It has no text. If it is a scan, replace it with a file that has a text layer.",
+  too_large: "It is too large. Split it into smaller files.",
   not_utf8: "It is not UTF-8 text. Save it as UTF-8.",
 };
 
@@ -128,7 +129,7 @@ function checkAgents(project: Project): void {
   const links = findLinks(project);
   if (!links.length) report("warning", 'No agent is connected to this project. Run "quodix link <agent>".');
   for (const { agent, problem } of links) {
-    if (problem) report("problem", `Agent ${agent}: ${problem}. Run "quodix link ${agent}" again.`);
+    if (problem) report("problem", `Agent ${agent}: ${problem}`);
     else report("ok", `Agent ${agent}: connected`);
   }
 }

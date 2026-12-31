@@ -167,6 +167,18 @@ test("a damaged history does not stop the server or its searches", async (t) => 
   assert.deepEqual((await call("kb_history")).warnings, ["The history of searches is not available."]);
 });
 
+test("a damaged history is not mentioned when the user turned it off", async (t) => {
+  const project = createProject(t, { "docs/a.md": "El preaviso es de treinta días." });
+  project.write("quodix.config.json", config({ retrieval: { rerank: false }, history: { enabled: false } }));
+  project.run("sync");
+  const [folder] = readdirSync(join(project.dataDir, "projects"));
+  writeFileSync(join(project.dataDir, "projects", folder!, "history.db"), "damaged".repeat(1000));
+  const { call } = await connect(project, true);
+  await call("kb_sync");
+  assert.deepEqual((await call("kb_search", { query: "preaviso" })).warnings, []);
+  assert.equal((await call("kb_history")).enabled, false);
+});
+
 test("the server stops with a clear error when the project is not valid", (t) => {
   const { base, cliArgs, env } = createProject(t);
   const { status, stdout, stderr } = spawnSync(process.execPath, [...cliArgs, "serve", "--project", base], { encoding: "utf8", env });

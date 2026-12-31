@@ -65,6 +65,9 @@ function readQuestions(project: Project, file: string): Question[] {
       ...(more > 0 ? [`And ${more} more problems`] : []),
     ].join("\n"));
   }
+  const ignored = new Set((data as { questions: object[] }).questions.flatMap(Object.keys)
+    .filter((field) => !["id", "profile", "question", "evidence"].includes(field)));
+  if (ignored.size) warn(`Ignored fields: ${[...ignored].join(", ")}`);
   return valid.questions.map(({ id, evidence, ...question }, index) => ({
     ...question,
     id: String(id ?? index + 1),

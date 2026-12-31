@@ -45,6 +45,13 @@ test("unreadable files report their reason", async () => {
   // Word stores protected files as an OLE container with this stream.
   const protectedDocx = Buffer.concat([Buffer.from("d0cf11e0a1b11ae1", "hex"), Buffer.from("EncryptedPackage", "utf16le")]);
   await assert.rejects(parseDocument("a.docx", protectedDocx), { reason: "encrypted" });
+  // A ZIP directory that announces 300 MB for a few bytes.
+  const bomb = Buffer.alloc(46 + 22);
+  bomb.writeUInt32LE(0x02014b50, 0);
+  bomb.writeUInt32LE(300 * 1024 * 1024, 24);
+  bomb.writeUInt32LE(0x06054b50, 46);
+  bomb.writeUInt16LE(1, 46 + 10);
+  await assert.rejects(parseDocument("a.docx", bomb), { reason: "too_large" });
   await assert.rejects(parseDocument("a.txt", Buffer.from([0x61, 0xf1, 0x6f])), { reason: "not_utf8" });
   await assert.rejects(parseDocument("a.md", Buffer.from("\n\n")), { reason: "no_text" });
 });

@@ -17,6 +17,7 @@ import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
 import { describeUnsupported, pageRanges, print, warn } from "./terminal.ts";
 import { verifyQuote } from "./verify.ts";
+import { createView, findPassage, openFile } from "./view.ts";
 
 const HELP = `Usage: quodix <command>
 
@@ -29,6 +30,10 @@ Commands:
   verify <quote>        Check that a quote is in the documents, word for word, and where.
                         Exits with 1 when it is not
     --file <file>       Check only this file
+  open <quote>          Show the page of a quote with its passage highlighted. Also accepts the id of a
+                        citation, such as c_1a2b3c4d5e6f
+    --file <file>       Look for the quote only in this file
+    --print             Show the file to open, without opening it
   history               Show the searches made by agents
   history search <text> Show the ones that include a text
   history purge         Delete the ones --before <YYYY-MM-DD>, or --all
@@ -183,6 +188,24 @@ async function runVerify(args: string[]): Promise<void> {
   }
 }
 
+async function runOpen(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, options: { file: { type: "string" }, print: { type: "boolean" } },
+  });
+  if (!positionals.length) throw new UserError('Missing quote. Example: quodix open "thirty days"');
+  const project = loadProject(process.cwd());
+  const store = new Store(openDataDir(project.root));
+  try {
+    const path = values.file === undefined ? undefined : projectFile(project, process.cwd(), values.file);
+    const passage = await findPassage(project, store, positionals.join(" "), path);
+    const file = await createView(project, passage);
+    print(values.print ? file : `Opening ${passage.path}${passage.page ? `, page ${passage.page}` : ""}`);
+    if (!values.print) await openFile(file);
+  } finally {
+    store.close();
+  }
+}
+
 function runHistory(args: string[]): void {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, options: { before: { type: "string" }, all: { type: "boolean" } },
@@ -236,6 +259,7 @@ async function main([command, ...args]: string[]): Promise<void> {
   else if (command === "sync") await runSync(args);
   else if (command === "search") await runSearch(args);
   else if (command === "verify") await runVerify(args);
+  else if (command === "open") await runOpen(args);
   else if (command === "history") runHistory(args);
   else if (command === "serve") runServe(args);
   else if (command === "link") await runLink(args);

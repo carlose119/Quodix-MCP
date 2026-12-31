@@ -42,7 +42,7 @@ for (const modern of [true, false]) {
     assert.equal(client.getProtocolEra(), modern ? "modern" : "legacy");
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(),
-      ["kb_get_source", "kb_history", "kb_list_documents", "kb_search", "kb_setup", "kb_sync", "kb_verify_quote"]);
+      ["kb_get_source", "kb_history", "kb_list_documents", "kb_open", "kb_search", "kb_setup", "kb_sync", "kb_verify_quote"]);
     // The project is fixed when the server starts.
     assert.ok(!JSON.stringify(tools).includes("project_id"));
 
@@ -79,6 +79,9 @@ for (const modern of [true, false]) {
     // The document changes after the citation was given.
     project.write("docs/contrato.md", CONTRACT.replace("treinta (30)", "sesenta (60)"));
     assert.equal((await call("kb_get_source", { citation_id: first.citation_id })).file, "changed");
+    // It must fail before opening anything on the screen.
+    assert.match((await call("kb_open", { citation_id: first.citation_id })).error, /has changed since it was indexed/);
+    assert.match((await call("kb_open", { citation_id: "c_000000000000" })).error, /^Unknown citation/);
     assert.equal((await call("kb_search", { query: "preaviso" })).results[0].stale, true);
     assert.equal((await call("kb_sync")).updated, 1);
     const old = await call("kb_get_source", { citation_id: first.citation_id });

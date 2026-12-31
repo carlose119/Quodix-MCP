@@ -94,11 +94,14 @@ export interface SearchHit extends Location {
   text: string;
 }
 
+/** x, y, width and height in points, from the top left of the page. */
+export type Box = [number, number, number, number];
+
 export interface DocumentBlocks {
   id: number;
   path: string;
   sha256: string;
-  blocks: { text: string; page: number | null; ocr: number | null; paragraph: number | null; firstLine: number | null }[];
+  blocks: { text: string; page: number | null; ocr: number | null; bbox: string | null; paragraph: number | null; firstLine: number | null }[];
 }
 
 const citationId = (path: string, sha256: string, chunk: Chunk): string =>
@@ -306,6 +309,13 @@ export class Store {
     return { hit: this.hits([chunkId])[0]!, ...position };
   }
 
+  /** Where some blocks are in the page of the first one. */
+  boxes(documentId: number, first: number, last: number): Box[] {
+    return (this.db.prepare(`SELECT bbox FROM blocks WHERE document_id = @documentId AND position BETWEEN @first AND @last
+      AND bbox IS NOT NULL AND page = (SELECT page FROM blocks WHERE document_id = @documentId AND position = @first)`)
+      .pluck().all({ documentId, first, last }) as string[]).map((box) => JSON.parse(box) as Box);
+  }
+
   blocksText(documentId: number, first: number, last: number): string {
     return (this.db.prepare("SELECT text FROM blocks WHERE document_id = ? AND position BETWEEN ? AND ? ORDER BY position")
       .pluck().all(documentId, first, last) as string[]).join("\n\n");
@@ -317,7 +327,7 @@ export class Store {
       "SELECT id, path, sha256 FROM documents WHERE unreadable IS NULL AND (@path IS NULL OR path = @path) ORDER BY path",
     ).all({ path: path ?? null }) as Omit<DocumentBlocks, "blocks">[];
     const blocks = this.db.prepare(
-      "SELECT text, page, ocr, paragraph, first_line AS firstLine FROM blocks WHERE document_id = ? ORDER BY position");
+      "SELECT text, page, ocr, bbox, paragraph, first_line AS firstLine FROM blocks WHERE document_id = ? ORDER BY position");
     for (const document of documents) {
       yield { ...document, blocks: blocks.all(document.id) as DocumentBlocks["blocks"] };
     }

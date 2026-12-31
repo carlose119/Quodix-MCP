@@ -39,6 +39,7 @@ quodix init --dir ./docs   # crea quodix.config.json; repite --dir para más car
 quodix sync                # indexa los documentos nuevos, modificados y borrados
 quodix search "plazo de preaviso"
 quodix verify "treinta (30) días"   # comprueba una cita palabra por palabra, sin IA
+quodix open "treinta (30) días"     # muestra su página con el fragmento resaltado
 ```
 
 - El primer `sync` descarga dos modelos (unos 725 MB) desde Hugging Face. Tus documentos nunca se envían.
@@ -47,6 +48,7 @@ quodix verify "treinta (30) días"   # comprueba una cita palabra por palabra, s
 - La estimación agrega entre uno y tres segundos por búsqueda. Usa `rerank: false` para desactivarla y no descargar su modelo de 590 MB.
 - `quodix verify` solo tolera espacios, saltos de línea, cortes de palabra y estilos de comillas. Si cambia un número, una palabra, un signo o una mayúscula, la cita no se encuentra.
 - Una cita verificada existe en el documento, pero puede engañar fuera de contexto: «se renovará» también está dentro de «no se renovará». Lee el fragmento que se muestra.
+- `quodix open` muestra las páginas de los PDF en tu navegador y resalta el párrafo o la tabla completa de la cita. Los demás formatos se abren en su programa habitual, sin resaltar. La página que ves es una copia en `.quodix/view.html`, que se reemplaza cada vez.
 - Las páginas de PDF que son imágenes se leen con OCR en español e inglés, en tu PC. La primera vez descarga 6 MB más. El OCR puede confundir letras y números, por eso esos fragmentos dicen `read from an image` (leído de una imagen): compáralos con el original. En páginas con columnas o tablas, algunas palabras pueden quedar desordenadas.
 - `quodix sync` muestra los archivos que no puede leer, como los dañados o protegidos con contraseña, y los documentos en formatos no compatibles, como `.doc` o `.xlsx`.
 - Si el índice se daña, `quodix sync --rebuild` lo crea de nuevo.
@@ -105,6 +107,7 @@ Esta conexión reemplaza a la global en ese proyecto. Claude Desktop solo funcio
 | `kb_search` | Buscar fragmentos y estimar su evidencia |
 | `kb_get_source` | Leer el texto alrededor de una cita |
 | `kb_verify_quote` | Comprobar una cita palabra por palabra |
+| `kb_open` | Abrir en tu pantalla la fuente de una cita, cuando lo pedís |
 | `kb_list_documents` | Listar documentos y archivos ilegibles |
 | `kb_history` | Ver búsquedas anteriores |
 | `kb_sync` | Indexar documentos nuevos, modificados y borrados |

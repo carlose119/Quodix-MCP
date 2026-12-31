@@ -43,6 +43,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/models.ts` | Downloads, checks and runs the local models |
 | `src/search.ts` | Merges text and vector results, reranks them and rates the evidence |
 | `src/verify.ts` | Finds quotes in the indexed text, without models |
+| `src/view.ts` | Shows the page of a citation with its passage highlighted |
 | `src/source.ts` | Finds a citation and the text around it |
 | `src/history.ts` | Stores queries and citations, in a separate database |
 | `src/server.ts` | MCP tools |
@@ -64,6 +65,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 - `better-sqlite3` stays in version 12. Version 13 tries to compile on Windows, and fails without Visual Studio (WiseLibs/better-sqlite3#1516).
 - Everything imported by `src/` must be in `dependencies`, not in `devDependencies`.
 - Models are pinned to a revision and a checksum. Update both together.
+- `kb_open` opens indexed files with their default program. Never do that with a format that the system can execute.
 - Any change to `src/verify.ts` needs a test with a quote that must be rejected. Accepting an altered quote is the worst possible bug.
 - `npm test` checks the recall, false alarm and abstention goals of the PRD. Do not lower them to make a change pass.
 - Do not use the `final` questions of `eval/` to tune the search.

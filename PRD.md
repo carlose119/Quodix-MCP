@@ -191,6 +191,7 @@ El servidor solo ve la consulta que envía el agente, que puede diferir de la pr
 | `kb_search` | Buscar evidencia | `query`, `top_k?`, `folder?`, `type?` |
 | `kb_get_source` | Ampliar el contexto de una cita | `citation_id`, `context?` |
 | `kb_verify_quote` | Comprobar una cita textual | `quote`, `path?` |
+| `kb_open` | Abrir la fuente de una cita en la pantalla, a pedido del usuario | `citation_id` |
 | `kb_list_documents` | Listar documentos y su estado | `folder?`, `status?` |
 | `kb_history` | Consultar búsquedas anteriores | `search?`, `from?`, `to?`, `limit?` |
 | `kb_sync` | Sincronizar los cambios | Ninguno |
@@ -231,6 +232,7 @@ Ejemplo de respuesta de `kb_search`:
 | `quodix sync [--rebuild]` | Sincronizar o reconstruir el índice |
 | `quodix search "plazo de preaviso"` | Ver la evidencia que recibiría el agente |
 | `quodix verify "texto citado"` | Verificar una cita |
+| `quodix open "texto citado"` | Ver la página de una cita con el fragmento resaltado |
 | `quodix history [search \| purge]` | Consultar o purgar el historial |
 | `quodix eval preguntas.yaml` | Medir la calidad |
 | `quodix doctor` | Diagnosticar problemas |

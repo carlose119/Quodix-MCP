@@ -29,6 +29,8 @@ function setUp(t: TestContext, files: Record<string, string>, config: object = {
 const CONFIGURATION = "ok      Configuration: 1 folder";
 const HISTORY = "ok      History: no searches yet";
 const MODEL = "ok      Model multilingual-e5-small: complete";
+/** Only checked when a document needed it. The shared folder of the tests always has it. */
+const OCR_MODEL = "ok      Model tesseract-spa-eng: complete";
 const writable = (folder: string) => `ok      Data folder: ${folder} can be written`;
 
 test("doctor finds nothing wrong in a healthy project and changes nothing", (t) => {
@@ -43,6 +45,7 @@ test("doctor finds nothing wrong in a healthy project and changes nothing", (t) 
       "ok      Index: 2 searchable, 0 unreadable",
       "ok      Files: no changes since the last sync",
       MODEL,
+      OCR_MODEL,
       HISTORY,
     ],
   });
@@ -60,6 +63,7 @@ test("doctor does not create the index of a project that was never synced", (t) 
       writable(dataDir),
       'warning Index: not created yet. Run "quodix sync".',
       MODEL,
+      OCR_MODEL,
       HISTORY,
     ],
   });
@@ -94,7 +98,7 @@ test("doctor reports a data folder that cannot be written", { skip: ignoresPermi
   assert.equal(status, 1);
   assert.match(lines[1]!, /^problem Data folder: E(PERM|ACCES).* Give your user permission to write in it\.$/);
   // The other checks continue.
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
 });
 
 test("doctor reports an empty, unfinished or damaged index", (t) => {
@@ -120,7 +124,7 @@ test("doctor reports an empty, unfinished or damaged index", (t) => {
   const check = () => {
     const { status, lines } = doctor();
     // The files cannot be compared, but the other checks continue.
-    assert.deepEqual(lines.slice(3), [MODEL, HISTORY]);
+    assert.deepEqual(lines.slice(3), [MODEL, OCR_MODEL, HISTORY]);
     return { status, line: lines[2] };
   };
   // Damage inside the file, which still opens.
@@ -153,10 +157,10 @@ trailer<</Root 1 0 R>>
   const { status, lines } = doctor();
   assert.equal(status, 0);
   assert.deepEqual(lines.slice(2, 6), [
-    "ok      Index: 2 searchable, 2 unreadable",
+    "ok      Index: 2 searchable (1 only in part), 2 unreadable",
     "warning Unreadable: docs/bad.pdf. It is damaged or not a valid file. Replace it with a good copy.",
     "warning Unreadable: docs/latin1.txt. It is not UTF-8 text. Save it as UTF-8.",
-    "warning Pages without text: docs/scan.pdf (2). If they are scans, replace the file with one that has a text layer.",
+    "warning Pages without text: docs/scan.pdf (2). They may be blank, or have images without readable text.",
   ]);
 });
 

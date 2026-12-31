@@ -35,7 +35,6 @@ test("unreadable files are reported on every sync and do not stop the others", (
   run("init", "--dir", "docs");
   const warnings = [
     "Unreadable: docs/legal/interno/anexo-protegido.pdf (password-protected)",
-    "Unreadable: docs/legal/nebula/recibo-escaneado.pdf (no text; it may be a scan)",
     "Unreadable: docs/tecnico/plano-danado.pdf (damaged or not a valid file)\n",
   ].join("\n");
   assert.deepEqual(run("sync"), ok("27 added, 0 updated, 0 removed, 0 unchanged\n", warnings));

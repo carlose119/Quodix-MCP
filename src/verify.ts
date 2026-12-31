@@ -107,6 +107,7 @@ export async function verifyQuote(project: Project, store: Store, quote: string,
         section: store.sectionOf(document.id, first),
         passage: document.blocks.slice(first, last + 1).map((item) => item.text).join("\n"),
         ...(block.page !== null && { page: block.page }),
+        ...(document.blocks.slice(first, last + 1).some((item) => item.ocr) && { ocr: true as const }),
         ...(block.paragraph !== null && { paragraphs: [block.paragraph, document.blocks[last]!.paragraph!] as [number, number] }),
         ...(block.firstLine !== null && { lines: [lineOf(start, first), lineOf(end, last)] as [number, number] }),
       });

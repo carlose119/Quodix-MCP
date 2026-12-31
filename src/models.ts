@@ -38,6 +38,16 @@ export const RERANKER: Model = {
   },
 };
 
+/** Languages for Tesseract, which reads the pages that are images. */
+export const OCR: Model = {
+  name: "tesseract-spa-eng",
+  url: "https://github.com/tesseract-ocr/tessdata_fast/raw/88169441a5a6de8aa40939d709b3db1ab4270774",
+  files: {
+    "spa.traineddata": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
+    "eng.traineddata": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+  },
+};
+
 export const modelsDir = (): string => join(dataDir(), "models");
 
 const ABANDONED_MS = 10 * 60 * 1000;

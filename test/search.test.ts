@@ -57,7 +57,7 @@ test("search meets its goals on the evaluation set", async (t) => {
     assert.ok(falseAlarms.length / answerable <= 0.15);
     assert.ok(1 - undetected.length / (tuning.length - answerable) >= 0.85);
     assert.deepEqual((await search(store, "preaviso", { ...options, rerank: false })).coverage,
-      { indexed: 24, pending: 0, unreadable: 3, partial: 0 });
+      { indexed: 25, pending: 0, unreadable: 2, partial: 0 });
   } finally {
     store.close();
   }
@@ -168,7 +168,7 @@ endstream endobj
 trailer<</Root 1 0 R>>
 %%EOF` });
   run("init", "--dir", "docs");
-  assert.equal(run("sync").stderr, "Pages without text: docs/a.pdf (2); they may be scans\n");
+  assert.equal(run("sync").stderr, "Pages without text: docs/a.pdf (2); they may be blank or have images without text\n");
   assert.equal(run("search", "legible").stderr,
     'Files not searched completely: 1. Run "quodix sync" for details.\n');
 });

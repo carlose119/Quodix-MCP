@@ -150,7 +150,7 @@ export async function runEval(args: string[]): Promise<void> {
       times.push(performance.now() - start);
       warnings.forEach((warning) => allWarnings.add(warning));
       const found = question.evidence.every(({ path, quote }) =>
-        hits.some((hit) => hit.path === path && findQuote(hit.text.normalize("NFC"), quote).length));
+        hits.some((hit) => hit.path === path && [...hit.section, hit.text].some((text) => findQuote(text.normalize("NFC"), quote).length)));
       results.push({ ...question, found, level });
     }
 

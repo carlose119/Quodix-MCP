@@ -14,7 +14,7 @@ import { serve } from "./server.ts";
 import { Session } from "./session.ts";
 import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
-import { print, warn } from "./terminal.ts";
+import { pageRanges, print, warn } from "./terminal.ts";
 import { verifyQuote } from "./verify.ts";
 
 const HELP = `Usage: quodix <command>
@@ -47,7 +47,7 @@ Run the other commands from the project folder.
 const REASONS = {
   encrypted: "password-protected",
   corrupt: "damaged or not a valid file",
-  no_text: "no text; it may be a scan",
+  no_text: "no text, not even in its images",
   not_utf8: "not UTF-8 text",
   too_large: "too large",
 };
@@ -67,7 +67,8 @@ async function runSync(args: string[]): Promise<void> {
     const report = await sync(project, store, values);
     console.log(`${report.added.length} added, ${report.updated.length} updated, ${report.removed.length} removed, ${report.unchanged} unchanged`);
     for (const { path, reason } of report.unreadable) warn(`Unreadable: ${path} (${REASONS[reason]})`);
-    for (const { path, pages } of report.partial) warn(`Pages without text: ${path} (${pages.join(", ")}); they may be scans`);
+    for (const { path, pages } of report.partial) warn(`Pages without text: ${path} (${pageRanges(pages)}); they may be blank or have images without text`);
+    if (report.ocrError) warn(`The pages that are images were not read. ${report.ocrError}\nRun "quodix sync" again to read them.`);
     for (const path of report.skippedLinks) warn(`Skipped symbolic link: ${path}`);
     for (const { path, error } of report.failed) warn(`Failed: ${path} (${error})`);
     if (report.failed.length) process.exitCode = 1;
@@ -101,10 +102,11 @@ const EVIDENCE = {
 const range = (name: string, [first, last]: [number, number]) =>
   first === last ? `${name} ${first}` : `${name}s ${first}-${last}`;
 
-function describeLocation({ path, page, paragraphs, lines, section }: Location & { path: string; section: string[] }): string {
+function describeLocation({ path, page, ocr, paragraphs, lines, section }: Location & { path: string; section: string[] }): string {
   return [
     path,
     ...(page ? [`page ${page}`] : []),
+    ...(ocr ? ["read from an image"] : []),
     ...(paragraphs ? [range("paragraph", paragraphs)] : []),
     ...(lines ? [range("line", lines)] : []),
     ...section.slice(-1),

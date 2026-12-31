@@ -72,9 +72,14 @@ test("words of a scan keep their order, except when there are columns", () => {
   ] as never[];
   const text = scannedBlocks({ pageNum: 1, width: 495, textItems, blocks: [] }).map((block) => block.text);
   assert.deepEqual(text, ["primera del libro: si no encontramos\nun culpable de las cosas\npaces de responsabilizar a un animal.", "El miedo"]);
-  const column = (value: string, x: number) => ({ kind: "paragraph", text: value, bbox: { x, y: 100, width: 200, height: 300 }, textItemIndices: [] });
-  const blocks = [column("izquierda", 20), column("derecha", 260)] as never[];
-  assert.deepEqual(scannedBlocks({ pageNum: 1, width: 495, textItems, blocks }).map((block) => block.text), ["izquierda", "derecha"]);
+  // The same words are not a table, even if LiteParse says so.
+  const table = [{ kind: "table", rows: [[{ text: "un" }]], textItemIndices: [] }] as never[];
+  assert.equal(scannedBlocks({ pageNum: 1, width: 495, textItems, blocks: table }).length, 2);
+  const title = [item("Un título que ocupa", 40, 60, 400, 10), item("dos renglones de ancho", 40, 75, 400, 10)];
+  const columns = Array.from({ length: 6 }, (_, i) => [item("izquierda", 40, 100 + i * 15, 180, 10), item("derecha", 260, 100 + i * 15, 180, 10)]).concat([title]).flat() as never[];
+  const column = (value: string, x: number) => ({ kind: "paragraph", text: value, bbox: { x, y: 100, width: 180, height: 90 }, textItemIndices: [] });
+  const blocks = [column("izquierda", 40), column("derecha", 260)] as never[];
+  assert.deepEqual(scannedBlocks({ pageNum: 1, width: 495, textItems: columns, blocks }).map((block) => block.text), ["izquierda", "derecha"]);
 });
 
 test("scans are read after the text of all the documents", async (t) => {

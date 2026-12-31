@@ -48,6 +48,7 @@ export class BackgroundSync {
       error: this.error,
       ...(this.report && {
         added: added!.length, updated: updated!.length, removed: removed!.length, unchanged, failed: failed!.length,
+        not_supported: this.report.unsupported.length ? this.report.unsupported.slice(0, 20) : undefined,
       }),
     };
   }

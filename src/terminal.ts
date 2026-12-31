@@ -14,3 +14,11 @@ export function pageRanges(pages: number[]): string {
   }
   return ranges.map(([first, last]) => (first === last ? String(first) : `${first}-${last}`)).join(", ");
 }
+
+const MAX_SHOWN = 10;
+
+/** One line per file, without filling the screen. */
+export const describeUnsupported = (paths: string[]): string[] => [
+  ...paths.slice(0, MAX_SHOWN).map((path) => `Not indexed: ${path}. This format is not supported: save it as PDF or DOCX.`),
+  ...(paths.length > MAX_SHOWN ? [`Not indexed: ${paths.length - MAX_SHOWN} more files in formats that are not supported.`] : []),
+];

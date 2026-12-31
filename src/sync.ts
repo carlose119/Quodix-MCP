@@ -5,7 +5,7 @@ import { join, relative, sep } from "node:path";
 import ignore from "ignore";
 import { chunkBlocks } from "./chunk.ts";
 import { download, modelsDir, OCR } from "./models.ts";
-import { isSupported, parseDocument, UnreadableError, type LoadOcr, type UnreadableReason } from "./parse.ts";
+import { isSupported, isUnsupportedDocument, parseDocument, UnreadableError, type LoadOcr, type UnreadableReason } from "./parse.ts";
 import { DATA_FOLDER, type Project } from "./project.ts";
 import type { DocumentContent, Store } from "./store.ts";
 
@@ -18,6 +18,8 @@ export interface SyncReport {
   unreadable: { path: string; reason: UnreadableReason }[];
   /** PDF files with some pages without text. */
   partial: { path: string; pages: number[] }[];
+  /** Documents in formats that Quodix cannot read. */
+  unsupported: string[];
   /** Files and folders that could not be processed. Their last indexed version is kept. */
   failed: { path: string; error: string }[];
   /** Why the pages that are images could not be read. The next sync tries again. */
@@ -26,11 +28,12 @@ export interface SyncReport {
   skippedLinks: string[];
 }
 
-function findFiles(project: Project): { files: string[]; links: string[]; failed: SyncReport["failed"] } {
+export function findFiles(project: Project): { files: string[]; unsupported: string[]; links: string[]; failed: SyncReport["failed"] } {
   const ignoreFile = join(project.root, ".quodixignore");
   const rules = ignore().add(existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "");
   const files = new Set<string>();
   const links = new Set<string>();
+  const unsupported = new Set<string>();
   const failed = new Map<string, string>();
   const walk = (directory: string) => {
     let entries;
@@ -48,12 +51,15 @@ function findFiles(project: Project): { files: string[]; links: string[]; failed
       if (entry.isSymbolicLink()) links.add(path);
       else if (entry.isDirectory()) walk(absolute);
       // Word keeps a "~$name.docx" lock file next to every open document.
-      else if (entry.isFile() && isSupported(path) && !entry.name.startsWith("~$")) files.add(path);
+      else if (!entry.isFile() || entry.name.startsWith("~$")) continue;
+      else if (isSupported(path)) files.add(path);
+      else if (isUnsupportedDocument(path)) unsupported.add(path);
     }
   };
   project.knowledgeDirs.forEach(walk);
   return {
     files: [...files].sort(),
+    unsupported: [...unsupported].sort(),
     links: [...links].sort(),
     failed: [...failed].map(([path, error]) => ({ path, error })),
   };
@@ -71,10 +77,10 @@ async function readContent(path: string, data: Buffer, loadOcr?: LoadOcr, onOcrE
 }
 
 export async function sync(project: Project, store: Store, options: { rebuild?: boolean } = {}): Promise<SyncReport> {
-  const { files, links, failed } = findFiles(project);
+  const { files, unsupported, links, failed } = findFiles(project);
   const known = new Map(store.documents().map((document) => [document.path, document]));
   const report: SyncReport = {
-    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], partial: [], failed, skippedLinks: links,
+    added: [], updated: [], removed: [], unchanged: 0, unreadable: [], partial: [], unsupported, failed, skippedLinks: links,
   };
 
   // Downloaded once, and only when a document needs it.

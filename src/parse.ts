@@ -37,6 +37,10 @@ const parsers: Record<string, (data: Buffer, loadOcr?: LoadOcr) => ParsedDocumen
 
 export const FILE_TYPES = Object.keys(parsers).map((extension) => extension.slice(1));
 
+/** Other formats of documents. The rest of the files, such as images or code, are not worth a warning. */
+export const isUnsupportedDocument = (path: string): boolean =>
+  /\.(docm?|rtf|odt|pages|xlsx?|xlsm|ods|csv|pptx?|odp|html?|epub)$/i.test(path);
+
 export const isSupported = (path: string): boolean => extname(path).toLowerCase() in parsers;
 
 export interface ParsedDocument {
@@ -96,11 +100,27 @@ function pageBlocks(page: Pick<ParsedPage, "pageNum" | "blocks">, ocr: boolean):
   });
 }
 
-/** Two blocks of text side by side, or a table. */
-function hasColumns(page: Pick<ParsedPage, "width" | "blocks">): boolean {
-  const wide = (page.blocks ?? []).flatMap(({ bbox }) => (bbox && bbox.width > page.width / 5 ? [bbox] : []));
-  return (page.blocks ?? []).some((block) => block.header || block.rows) || wide.some((a) => wide.some((b) =>
-    a.x + a.width <= b.x && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0));
+interface ScannedLine {
+  text: string;
+  x: number;
+  y: number;
+  right: number;
+  bottom: number;
+  words: { x: number; right: number }[];
+}
+
+/**
+ * Whether an empty vertical strip separates most lines in two, as in columns and tables. LiteParse also
+ * looks for them, but it sees tables in the text of many scanned books.
+ */
+function hasColumns(lines: ScannedLine[], width: number): boolean {
+  for (let x = width * 0.2; x < width * 0.8; x += 2) {
+    const crossed = lines.filter(({ words }) => words.some((word) => word.x < x + 3 && word.right > x - 3)).length;
+    const split = lines.filter(({ words }) => words.every((word) => word.x >= x + 3 || word.right <= x - 3)
+      && words.some((word) => word.right <= x) && words.some((word) => word.x >= x)).length;
+    if (split >= 4 && crossed < split / 2) return true;
+  }
+  return false;
 }
 
 /**
@@ -108,8 +128,7 @@ function hasColumns(page: Pick<ParsedPage, "width" | "blocks">): boolean {
  * another line. The original order is right, except that it mixes the columns.
  */
 export function scannedBlocks(page: Pick<ParsedPage, "pageNum" | "width" | "textItems" | "blocks">): Block[] {
-  if (hasColumns(page)) return pageBlocks(page, true);
-  const lines: { text: string; x: number; y: number; right: number; bottom: number }[] = [];
+  const lines: ScannedLine[] = [];
   for (const { text, x, y, width, height } of page.textItems) {
     if (!text.trim()) continue;
     const line = lines.at(-1);
@@ -120,8 +139,10 @@ export function scannedBlocks(page: Pick<ParsedPage, "pageNum" | "width" | "text
       line.y = Math.min(line.y, y);
       line.right = Math.max(line.right, right);
       line.bottom = Math.max(line.bottom, bottom);
-    } else lines.push({ text: text.trim(), x, y, right, bottom });
+      line.words.push({ x, right });
+    } else lines.push({ text: text.trim(), x, y, right, bottom, words: [{ x, right }] });
   }
+  if (hasColumns(lines, page.width)) return pageBlocks(page, true);
   const margin = Math.min(...lines.map((line) => line.x));
   const blocks: Block[] = [];
   lines.forEach((line, index) => {

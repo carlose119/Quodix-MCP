@@ -10,7 +10,8 @@ import { EMBEDDER, modelsDir, OCR, RERANKER } from "./models.ts";
 import type { UnreadableReason } from "./parse.ts";
 import { fileState, loadProject, type Project } from "./project.ts";
 import { DamagedIndexError, Store } from "./store.ts";
-import { pageRanges, print } from "./terminal.ts";
+import { findFiles } from "./sync.ts";
+import { describeUnsupported, pageRanges, print } from "./terminal.ts";
 
 const UNREADABLE: Record<UnreadableReason, string> = {
   encrypted: "It is password-protected. Replace it with a copy without a password.",
@@ -152,6 +153,7 @@ export async function runDoctor(args: string[]): Promise<void> {
   report("ok", `Configuration: ${project.knowledgeDirs.length} ${project.knowledgeDirs.length === 1 ? "folder" : "folders"}`);
   const dataDir = projectDataDir(project.root);
   checkDataFolder(dataDir);
+  for (const text of describeUnsupported(findFiles(project).unsupported)) report("warning", text);
   await checkIndex(project, dataDir);
   await checkModel(EMBEDDER);
   if (project.retrieval.rerank) await checkModel(RERANKER);

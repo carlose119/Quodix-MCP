@@ -4,7 +4,7 @@
 
 Verifiable evidence for AI agents, from your own documents.
 
-> **Status:** early development. Agents can already use it, but it must be installed from source: it is not published on npm.
+> **Status:** first version. Commands and settings may still change.
 
 Quodix is an [MCP](https://modelcontextprotocol.io) server that runs on your computer. It lets agents such as Claude Code, Codex, Pi Agent or gentle-shell search a project's contracts, manuals and specifications, and check that every verbatim quote exists in the document.
 
@@ -16,16 +16,20 @@ Quodix is an [MCP](https://modelcontextprotocol.io) server that runs on your com
 - Keep a local query history.
 - Keep each project's documents separate.
 
-## Try it from source
+## Install
 
-Requires Node.js 22 or later.
+Requires Node.js 22 or later and one of these systems:
+
+| System | Processor |
+|---|---|
+| Windows | x64 |
+| macOS | Apple silicon |
+| Linux with glibc, such as Ubuntu or Debian | x64 or arm64 |
+
+It does not work on Intel Macs, Windows on ARM or Alpine Linux, because some components are not published for them.
 
 ```bash
-git clone https://github.com/carlose119/Quodix-MCP.git
-cd Quodix-MCP
-npm ci
-npm run build
-npm link
+npm install -g quodix
 ```
 
 Then, from your project's folder:
@@ -138,7 +142,7 @@ Quodix will not send your documents to any service. The passages your agent rece
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Validation and comparison with alternatives | Done |
-| 1 | MVP | In progress |
+| 1 | MVP | Version 0.1.0 |
 | 2 | Daily use | Pending |
 | 3 | Complex documents | Pending |
 

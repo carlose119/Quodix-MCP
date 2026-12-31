@@ -1,8 +1,8 @@
 {
   "name": "quodix",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Local MCP server that gives AI agents verifiable evidence from your own documents",
+  "keywords": ["mcp", "mcp-server", "rag", "ai-agents", "citations", "document-search", "local-first"],
   "license": "Apache-2.0",
   "repository": "github:carlose119/Quodix-MCP",
   "type": "module",
@@ -16,6 +16,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "prepack": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && npm run build",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
     "pretest": "node --import tsx test/setup.ts",

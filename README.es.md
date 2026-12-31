@@ -4,7 +4,7 @@
 
 Evidencia verificable para agentes de IA, a partir de tus propios documentos.
 
-> **Estado:** desarrollo inicial. Los agentes ya pueden usarlo, pero hay que instalarlo desde el código fuente: no está publicado en npm.
+> **Estado:** primera versión. Los comandos y las opciones todavía pueden cambiar.
 
 Quodix es un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en tu PC. Permite que agentes como Claude Code, Codex, Pi Agent o gentle-shell busquen en los contratos, manuales y especificaciones de un proyecto, y que comprueben que cada cita textual existe en el documento.
 
@@ -16,16 +16,20 @@ Quodix es un servidor [MCP](https://modelcontextprotocol.io) que se ejecuta en t
 - Guardar un historial local de consultas.
 - Mantener separados los documentos de cada proyecto.
 
-## Probarlo desde el código fuente
+## Instalación
 
-Requiere Node.js 22 o posterior.
+Requiere Node.js 22 o posterior y uno de estos sistemas:
+
+| Sistema | Procesador |
+|---|---|
+| Windows | x64 |
+| macOS | Apple silicon |
+| Linux con glibc, como Ubuntu o Debian | x64 o arm64 |
+
+No funciona en Mac con Intel, Windows en ARM ni Alpine Linux, porque algunos componentes no se publican para ellos.
 
 ```bash
-git clone https://github.com/carlose119/Quodix-MCP.git
-cd Quodix-MCP
-npm ci
-npm run build
-npm link
+npm install -g quodix
 ```
 
 Después, desde la carpeta de tu proyecto:
@@ -138,7 +142,7 @@ Quodix no enviará tus documentos a ningún servicio. Los fragmentos que reciba 
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0 | Validación y comparación con alternativas | Terminada |
-| 1 | MVP | En curso |
+| 1 | MVP | Versión 0.1.0 |
 | 2 | Uso diario | Pendiente |
 | 3 | Documentos complejos | Pendiente |
 

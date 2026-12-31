@@ -48,3 +48,5 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - L16: una consulta real con Codex 0.153.4, Pi 1.5.2 y gentle-shell en Windows encontró la adenda vigente y verificó la cita. Pi necesita `exposure: "direct"` para mostrar las tools. No hay una PC con Claude Desktop para probarlo.
 - L17: la primera corrida de GitHub Actions pasó en Linux y falló en Windows: `better-sqlite3` 13 intenta compilarse. Se usa la 12.
 - L18: medición final en `docs/mvp-results.md`: se cumplen las metas, salvo la actualización de un PDF de 50 páginas con el equipo ocupado. Se corrigió una consulta que llevaba la búsqueda a 6 s con 500 documentos.
+- L19: versión 0.1.0 preparada. El paquete se instaló desde cero en Windows, descargó el modelo, indexó y buscó. Las Mac con Intel y Windows en ARM quedan sin soporte. Falta que el usuario publique en npm.
+- L20: GitHub Actions detectó que un servidor podía cerrarse si dos agentes abrían un proyecto nuevo a la vez. Se reprodujo (11 de 180 aperturas) y se corrigió (0 de 540).

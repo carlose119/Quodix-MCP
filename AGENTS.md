@@ -6,7 +6,7 @@ Quodix MCP is a local RAG server that gives agents verifiable evidence and citat
 
 The project is in Phase 1 (MVP). `odd/tasks/mvp.md` lists the tasks and their status.
 
-All the commands and MCP tools of the MVP work. It has not been released: `odd/tasks/mvp.md` lists what is missing.
+The MVP is complete: all its commands and MCP tools work. `odd/tasks/mvp.md` has its history and what is pending.
 
 Commands, from the root:
 
@@ -14,6 +14,9 @@ Commands, from the root:
 - `npm run typecheck`: checks the types.
 - `npm test`: runs all tests. They use temporary folders and never your real index. The first run downloads the models (about 725 MB) to `node_modules/.cache`.
 - `npm run build`: compiles to `dist/`.
+- `npm link`: makes the `quodix` command use this folder.
+
+To release, update the version in a PR, merge it, and let the maintainer run `npm publish` from `main`. Never publish without their request.
 
 GitHub Actions runs them on Windows, macOS and Linux for every PR (`.github/workflows/ci.yml`), and installs the package as a user would.
 
@@ -33,6 +36,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/project.ts` | Configuration, folder boundaries and data location |
 | `src/parse.ts` | Reads each format into blocks with their location |
 | `src/chunk.ts` | Groups blocks into search chunks |
+| `src/database.ts` | Opens the databases safely for several processes |
 | `src/store.ts` | SQLite schema and writes |
 | `src/sync.ts` | Finds changes and updates the index |
 | `src/models.ts` | Downloads, checks and runs the local models |

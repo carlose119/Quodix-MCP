@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { prepareDatabase } from "./database.ts";
 import type { Evidence } from "./search.ts";
 import type { SearchHit } from "./store.ts";
 
@@ -66,9 +67,7 @@ export class History {
   }
 
   private prepare(): void {
-    this.db.pragma("journal_mode = WAL");
-    this.db.pragma("foreign_keys = ON");
-    this.db.pragma("secure_delete = ON");
+    prepareDatabase(this.db);
     this.db.exec(SCHEMA);
     this.db.function("fold", { deterministic: true }, (text) => fold(String(text)));
     this.expire();

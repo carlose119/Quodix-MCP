@@ -8,7 +8,7 @@ import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { loadProject, UserError, type Project } from "./project.ts";
+import { isNetworkPath, loadProject, UserError, type Project } from "./project.ts";
 import { print } from "./terminal.ts";
 
 export interface AgentLink {
@@ -29,6 +29,8 @@ interface Agent {
   file: (project: Project) => string;
   /** The file is in the project, so a cloned repository may have prepared it. */
   inProject?: boolean;
+  /** Settings for a new entry. The user can change them later. */
+  defaults?: Record<string, string>;
   readServers: (text: string, project: Project) => Servers;
   notes: string[];
 }
@@ -39,6 +41,8 @@ const PI: Agent = {
   file: (project) => join(project.root, ".pi", "mcp.json"),
   inProject: true,
   readServers: readJsonServers,
+  // By default, Pi hides the tools behind another one, and some models do not find them.
+  defaults: { exposure: "direct" },
   notes: [
     "Pi and gentle-shell read this file only if you have marked the project as trusted.",
     "Both read the same file, so linking one also links the other.",
@@ -102,9 +106,6 @@ function claudeKey(root: string): string {
   return folder.replaceAll("\\", "/");
 }
 
-/** On Windows, opening one of these paths sends the user's credentials to its server. */
-const isNetworkPath = (path: string): boolean => process.platform === "win32" && /^[\\/]{2}/.test(path);
-
 /** Otherwise a cloned repository could make Quodix copy or change a private file of the user. */
 function rejectLinks(file: string): void {
   for (const path of [dirname(file), file]) {
@@ -129,10 +130,10 @@ function readJsonServers(text: string): Servers {
   return asObject(parseJson(text).mcpServers ?? {}, "mcpServers");
 }
 
-function editJson(text: string, name: string, server: Server): string {
+function editJson(text: string, name: string, server: Server, defaults: object = {}): string {
   const config = parseJson(text);
   const servers = readJsonServers(text);
-  config.mcpServers = { ...servers, [name]: { ...(servers[name] as object | undefined), ...server } };
+  config.mcpServers = { ...servers, [name]: { ...(servers[name] as object | undefined ?? defaults), ...server } };
   return `${JSON.stringify(config, null, /^[ \t]+/m.exec(text)?.[0] ?? 2)}\n`;
 }
 
@@ -337,7 +338,8 @@ export function findLinks(project: Project): AgentLink[] {
       const server = asServer(servers[serverName(agent, project, servers)]);
       if (!server) return [];
       const paths = [server.command, ...server.args.slice(0, Math.max(0, server.args.indexOf("serve")))];
-      const network = [...paths, linkedProject(server) ?? ""].find((path) => path !== project.root && isNetworkPath(path));
+      const network = [...paths, linkedProject(server) ?? ""]
+        .find((path) => path !== project.root && path !== serverFor(project).args[0] && isNetworkPath(path));
       if (network) return [{ agent, problem: `it uses a network path, which was not opened: ${network}. ${again}` }];
       if (!isFor(project, server)) return [{ agent, problem: `it is connected to another project: ${linkedProject(server)}. ${again}` }];
       const missing = paths.find((path) => isAbsolute(path) && !existsSync(path));
@@ -439,7 +441,7 @@ export async function runLink(args: string[]): Promise<void> {
   if (rest.length) throw new UserError("Link one agent at a time");
   if (!Object.hasOwn(AGENTS, name)) throw new UserError(`Unknown agent: ${name}. Use ${AGENT_NAMES}`);
 
-  const { file: locate, readServers, notes, inProject } = AGENTS[name]!;
+  const { file: locate, readServers, notes, inProject, defaults } = AGENTS[name]!;
   const file = locate(project);
   const server = serverFor(project, name === "claude-desktop" ? process.execPath : undefined);
   let before: string | undefined;
@@ -462,7 +464,7 @@ export async function runLink(args: string[]): Promise<void> {
       return;
     }
     if (name === "codex") after = editToml(before ?? "", entry, server);
-    else if (name !== "claude-code") after = editJson(before ?? "{}", entry, server);
+    else if (name !== "claude-code") after = editJson(before ?? "{}", entry, server, defaults);
   } catch (error) {
     throw new UserError(`${file} cannot be changed: ${(error as Error).message}. Nothing was changed.`);
   }
@@ -477,7 +479,7 @@ export async function runLink(args: string[]): Promise<void> {
   if (claude) {
     print(`These commands will change ${file}:\n\n${commands.map((words) => `  ${commandLine(["claude", ...words])}`).join("\n")}\n`);
   } else {
-    const block = name === "codex" ? editToml("", entry, server) : editJson("{}", entry, server);
+    const block = name === "codex" ? editToml("", entry, server) : editJson("{}", entry, server, current === undefined ? defaults : {});
     print(`This entry will be ${current === undefined ? "added to" : "updated in"} ${file}:\n\n${block}`);
   }
   const old = asServer(current);

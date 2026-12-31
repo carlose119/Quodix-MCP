@@ -25,7 +25,7 @@
     "@huggingface/transformers": "4.4.0",
     "@llamaindex/liteparse": "2.26.0",
     "@modelcontextprotocol/server": "2.6.0",
-    "better-sqlite3": "13.2.0",
+    "better-sqlite3": "12.11.1",
     "ignore": "7.0.18",
     "mammoth": "1.13.1",
     "sqlite-vec": "0.1.9",

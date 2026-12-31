@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -20,6 +20,23 @@ export function denyAccess(path: string): () => void {
   chmodSync(path, 0);
   return () => chmodSync(path, 0o755);
 }
+
+/** Administrators can read everything, so tests about permissions make no sense for them. */
+export const ignoresPermissions = ((): boolean => {
+  const folder = mkdtempSync(join(tmpdir(), "quodix-probe-"));
+  const file = join(folder, "file");
+  writeFileSync(file, "");
+  const restore = denyAccess(file);
+  try {
+    readFileSync(file);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    restore();
+    rmSync(folder, { recursive: true, force: true });
+  }
+})();
 
 /** Stops a command that hangs, so that its test fails and says which one it was. */
 export const COMMAND_TIMEOUT = 120_000;

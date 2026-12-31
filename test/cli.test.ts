@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { corpus, createProject, denyAccess } from "./helpers.ts";
+import { corpus, createProject, denyAccess, ignoresPermissions } from "./helpers.ts";
 
 const ok = (stdout: string, stderr = "") => ({ status: 0, stdout, stderr });
 
@@ -67,6 +67,13 @@ test("a network folder in the configuration is rejected without opening it", { s
   assert.equal(run("sync").stderr, "Folder is outside the project: \\\\192.0.2.1\\share\n");
 });
 
+test("a folder that reaches the project through a link is accepted", (t) => {
+  const { base, root, write, run } = createProject(t, { "docs/a.md": "a" });
+  symlinkSync(root, join(base, "alias"), "junction");
+  write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: [join(base, "alias", "docs")] }));
+  assert.deepEqual(run("sync"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n"));
+});
+
 test("symbolic links inside a folder are skipped and reported", (t) => {
   const { base, root, run } = createProject(t, { "docs/a.md": "a" });
   mkdirSync(join(base, "secret"));
@@ -85,7 +92,7 @@ test("a missing folder stops the sync and keeps the index", (t) => {
   assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 1 unchanged\n"));
 });
 
-test("a file that cannot be opened keeps its indexed version", { skip: process.getuid?.() === 0 }, (t) => {
+test("a file that cannot be opened keeps its indexed version", { skip: ignoresPermissions }, (t) => {
   const { root, run } = createProject(t, { "docs/a.md": "a", "docs/b.md": "b" });
   run("init", "--dir", "docs");
   run("sync");
@@ -98,7 +105,7 @@ test("a file that cannot be opened keeps its indexed version", { skip: process.g
   assert.deepEqual(run("sync"), ok("0 added, 0 updated, 0 removed, 2 unchanged\n"));
 });
 
-test("a folder that cannot be listed keeps its indexed documents", { skip: process.getuid?.() === 0 }, (t) => {
+test("a folder that cannot be listed keeps its indexed documents", { skip: ignoresPermissions }, (t) => {
   const { root, write, run } = createProject(t, { "docs/a.md": "a", "docs/private/b.md": "b" });
   run("init", "--dir", "docs");
   run("sync");

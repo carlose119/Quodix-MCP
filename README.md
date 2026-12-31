@@ -39,6 +39,7 @@ quodix init --dir ./docs   # creates quodix.config.json; repeat --dir for more f
 quodix sync                # indexes new, changed and deleted documents
 quodix search "notice period"
 quodix verify "thirty (30) days"   # checks a quote word for word, without AI
+quodix open "thirty (30) days"     # shows its page with the passage highlighted
 ```
 
 - The first `sync` downloads two models (about 725 MB) from Hugging Face. Your documents are never sent.
@@ -47,6 +48,7 @@ quodix verify "thirty (30) days"   # checks a quote word for word, without AI
 - The estimate adds one to three seconds per search. Set `rerank` to `false` to turn it off and skip its 590 MB model.
 - `quodix verify` tolerates only spaces, line breaks, word breaks and quotation mark styles. A different number, word, sign or capital letter is reported as not found.
 - A verified quote exists in the document, but it can still be misleading out of context: "shall be renewed" is also part of "under no circumstances shall be renewed". Read the passage shown.
+- `quodix open` shows PDF pages in your browser and highlights the whole paragraph or table of the quote. It opens other formats in their usual program, without highlighting. The page shown is a copy in `.quodix/view.html`, replaced each time.
 - PDF pages that are images are read with OCR in Spanish and English, on your computer. The first time it downloads 6 MB more. OCR can confuse letters and numbers, so those passages say `read from an image`: compare them with the original. On pages with columns or tables, some words may be out of order.
 - `quodix sync` lists the files it cannot read, such as damaged or password-protected files, and the documents in formats that are not supported, such as `.doc` or `.xlsx`.
 - If the index is damaged, `quodix sync --rebuild` creates it again.
@@ -105,6 +107,7 @@ This connection replaces the global one in that project. Claude Desktop only wor
 | `kb_search` | Search passages and estimate their evidence |
 | `kb_get_source` | Read the text around a citation |
 | `kb_verify_quote` | Check a quote word for word |
+| `kb_open` | Open the source of a citation on your screen, when you ask for it |
 | `kb_list_documents` | List documents and unreadable files |
 | `kb_history` | See previous searches |
 | `kb_sync` | Index new, changed and deleted documents |

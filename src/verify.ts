@@ -1,5 +1,5 @@
 import { fileState, UserError, type FileState, type Project } from "./project.ts";
-import type { Location, Store } from "./store.ts";
+import type { Box, Location, Store } from "./store.ts";
 
 export interface QuoteMatch extends Location {
   path: string;
@@ -11,6 +11,8 @@ export interface QuoteMatch extends Location {
   section: string[];
   /** The complete blocks that contain the quote, so that its context can be checked. */
   passage: string;
+  /** Where these blocks are in the page. */
+  boxes: Box[];
 }
 
 export interface VerifyResponse {
@@ -106,6 +108,8 @@ export async function verifyQuote(project: Project, store: Store, quote: string,
         file: "unknown",
         section: store.sectionOf(document.id, first),
         passage: document.blocks.slice(first, last + 1).map((item) => item.text).join("\n"),
+        boxes: document.blocks.slice(first, last + 1)
+          .flatMap(({ bbox, page }) => (bbox && page === block.page ? [JSON.parse(bbox) as Box] : [])),
         ...(block.page !== null && { page: block.page }),
         ...(document.blocks.slice(first, last + 1).some((item) => item.ocr) && { ocr: true as const }),
         ...(block.paragraph !== null && { paragraphs: [block.paragraph, document.blocks[last]!.paragraph!] as [number, number] }),

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { createProject } from "./helpers.ts";
+import { corpus, createProject } from "./helpers.ts";
 
 const CONTRACT = "# Contrato\n\n## 1. Objeto\n\nServicios de soporte.\n\n## 2. Rescisión\n\nEl preaviso es de treinta (30) días corridos.\n\n## 3. Pago\n\nA cuarenta días.";
 const config = (extra: object = {}) => JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], ...extra });
@@ -42,7 +42,7 @@ for (const modern of [true, false]) {
     assert.equal(client.getProtocolEra(), modern ? "modern" : "legacy");
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(),
-      ["kb_get_source", "kb_history", "kb_list_documents", "kb_search", "kb_setup", "kb_sync", "kb_verify_quote"]);
+      ["kb_get_source", "kb_history", "kb_list_documents", "kb_open", "kb_search", "kb_setup", "kb_sync", "kb_verify_quote"]);
     // The project is fixed when the server starts.
     assert.ok(!JSON.stringify(tools).includes("project_id"));
 
@@ -79,6 +79,9 @@ for (const modern of [true, false]) {
     // The document changes after the citation was given.
     project.write("docs/contrato.md", CONTRACT.replace("treinta (30)", "sesenta (60)"));
     assert.equal((await call("kb_get_source", { citation_id: first.citation_id })).file, "changed");
+    // It must fail before opening anything on the screen.
+    assert.match((await call("kb_open", { citation_id: first.citation_id })).error, /has changed since it was indexed/);
+    assert.match((await call("kb_open", { citation_id: "c_000000000000" })).error, /^Unknown citation/);
     assert.equal((await call("kb_search", { query: "preaviso" })).results[0].stale, true);
     assert.equal((await call("kb_sync")).updated, 1);
     const old = await call("kb_get_source", { citation_id: first.citation_id });
@@ -113,6 +116,21 @@ test("a sync requested during another one includes the files added in between", 
   project.write("docs/nuevo.md", "Texto nuevo.");
   while ((await call("kb_sync")).status === "running");
   assert.equal((await call("kb_verify_quote", { quote: "Texto nuevo." })).status, "exact");
+});
+
+test("open accepts the id of a citation", async (t) => {
+  const project = createProject(t, { "docs/a.md": "Otro texto." });
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  cpSync(join(corpus, "legal/nebula/contrato-marco-servicios.pdf"), join(project.root, "docs", "contrato.pdf"));
+  assert.equal(project.run("sync").status, 0);
+  const { call } = await connect(project, true);
+  const { results } = await call("kb_search", { query: "preaviso escrito para rescindir", type: "pdf" });
+  const id = results[0].citation_id;
+  const view = join(project.root, ".quodix", "view.html");
+  assert.deepEqual(project.run("open", "--print", id, "--file", "docs/contrato.pdf"), { status: 0, stdout: `${view}\n`, stderr: "" });
+  assert.match(readFileSync(view, "utf8"), /<title>docs\/contrato\.pdf, page \d+<\/title>[^]*class="mark"/);
+  assert.deepEqual(project.run("open", "--print", id, "--file", "docs/a.md"),
+    { status: 1, stdout: "", stderr: `The citation ${id} is from docs/contrato.pdf, not from docs/a.md.\n` });
 });
 
 test("the history can be read, purged and turned off", async (t) => {

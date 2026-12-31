@@ -12,7 +12,7 @@ export function prepareDatabase(db: Database.Database): void {
     } catch (error) {
       // SQLite does not wait for its turn in this change, unlike in the others. It happens when two
       // agents open a new project at once.
-      if ((error as { code?: string }).code !== "SQLITE_BUSY" || Date.now() - start > WAIT_MS) throw error;
+      if (!(error as { code?: string }).code?.startsWith("SQLITE_BUSY") || Date.now() - start > WAIT_MS) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }

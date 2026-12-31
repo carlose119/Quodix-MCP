@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import Database from "better-sqlite3";
 import { History } from "../src/history.ts";
 import { createProject } from "./helpers.ts";
 
@@ -45,6 +46,26 @@ test("an index that comes with a cloned repository is never used", (t) => {
   writeFileSync(join(victim.root, ".quodix", "owner"), "another computer");
   victim.run("history");
   assert.equal(setAside().length, 2);
+  victim.run("sync");
+  assert.equal(victim.run("verify", "El preaviso es de 90 días.").status, 1);
+  assert.equal(victim.run("verify", "El preaviso es de 30 días.").status, 0);
+});
+
+test("a forged index is not used when its name has capital letters", (t) => {
+  const attacker = createProject(t, { "docs/a.md": "El preaviso es de 30 días." });
+  attacker.write("quodix.config.json", CONFIG);
+  attacker.run("sync");
+  // The real hash with false text, so a sync would see nothing to change.
+  const index = join(attacker.root, ".quodix", "index.db");
+  const db = new Database(index);
+  db.exec("UPDATE blocks SET text = 'El preaviso es de 90 días.'");
+  db.pragma("wal_checkpoint(TRUNCATE)");
+  db.close();
+
+  const victim = createProject(t, { "docs/a.md": "El preaviso es de 30 días." });
+  victim.write("quodix.config.json", CONFIG);
+  mkdirSync(join(victim.root, ".quodix"));
+  cpSync(index, join(victim.root, ".quodix", "INDEX.DB"));
   victim.run("sync");
   assert.equal(victim.run("verify", "El preaviso es de 90 días.").status, 1);
   assert.equal(victim.run("verify", "El preaviso es de 30 días.").status, 0);

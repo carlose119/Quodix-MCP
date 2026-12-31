@@ -17,3 +17,9 @@
 - L2: el corte de `strong` no se puede bajar: preguntas cortas con respuesta puntúan igual que otras sin ella. Se cambió la indicación al agente.
 - L3: pendiente: un correo o teléfono en una línea que el PDF presenta como título no se relaciona con la pregunta.
 - L4: L-27 de `eval/` pregunta por un recibo escaneado. Ya se puede leer, pero el conjunto todavía la marca sin respuesta.
+- L5: la revisión encontró dos formas de perder el historial al moverlo y una de usar un índice falso con el nombre en mayúsculas. Se corrigieron con pruebas.
+- L6: pendientes de la revisión:
+  - La marca `owner` es igual en todos los proyectos de una PC. Quien reciba una carpeta `.quodix` podría usarla para falsificar un índice.
+  - Si un repositorio ya tiene `.quodix/index.db` en Git, el `.gitignore` no evita que se suba el nuevo.
+  - Un libro escaneado retrasa la indexación de los archivos siguientes.
+  - Una búsqueda purgada puede volver si la carpeta de la versión 0.2 no se pudo borrar.

@@ -1,11 +1,13 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { History } from "./history.ts";
 import { DATA_FOLDER, dataDir, UserError } from "./project.ts";
 
 /** The retention of the project is applied when its history is used. */
 const KEEP_ALL_DAYS = 36_500;
+
+const DATABASES = ["index.db", "history.db"].flatMap((name) => [name, `${name}-wal`, `${name}-shm`, `${name}-journal`]);
 
 /** Where the index and the history of a project are. It may not exist yet. */
 export const projectDataDir = (root: string): string => join(root, DATA_FOLDER);
@@ -74,15 +76,18 @@ export function openDataDir(root: string): string {
   const folder = projectDataDir(root);
   rejectLinks(folder);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
+  // It may have come with the project, with other permissions.
+  chmodSync(folder, 0o700);
   // Read before the owner: another process writes the owner first and the databases later.
-  const databases = readdirSync(folder).filter((name) => /^(index|history)\.db/.test(name));
+  // Each path is checked as SQLite will open it: on Windows and macOS, "INDEX.DB" is also "index.db".
+  const databases = DATABASES.filter((name) => existsSync(join(folder, name)));
   if (!isOwnData(root)) {
     // A new name each time: the same folder may be used from two computers.
     const prefix = `unknown-${Date.now()}-${randomBytes(4).toString("hex")}`;
     for (const name of databases) {
       const path = join(folder, name);
       // The index can be created again. The history cannot, so the user decides what to do with it.
-      if (name.startsWith("index")) rmSync(path, { force: true });
+      if (name.startsWith("index")) rmSync(path, { force: true, recursive: true });
       else renameSync(path, join(folder, `${prefix}-${name}`));
     }
     if (databases.length) console.error(`The data in ${folder} was not created on this computer, so it is not used.`);

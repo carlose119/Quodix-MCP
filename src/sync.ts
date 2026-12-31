@@ -90,6 +90,7 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
     const previous = known.get(path);
     let sha256: string;
     let content: DocumentContent;
+    let ocrFailed = false;
     try {
       const data = await readFile(join(project.root, path));
       sha256 = createHash("sha256").update(data).digest("hex");
@@ -97,13 +98,16 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
         report.unchanged++;
         continue;
       }
-      content = await readContent(path, data, loadOcr, (error) => (report.ocrError ??= `${path}: ${error}`));
+      content = await readContent(path, data, loadOcr, (error) => {
+        report.ocrError ??= `${path}: ${error}`;
+        ocrFailed = true;
+      });
     } catch (error) {
       report.failed.push({ path, error: (error as Error).message });
       continue;
     }
     const hasImages = "unreadable" in content ? content.unreadable === "no_text" && /\.pdf$/i.test(path) : content.emptyPages.length > 0;
-    store.replaceDocument(path, sha256, content, hasImages && languagesMissing);
+    store.replaceDocument(path, sha256, content, hasImages && (languagesMissing || ocrFailed));
     (previous ? report.updated : report.added).push(path);
   }
 

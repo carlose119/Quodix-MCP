@@ -3,7 +3,10 @@ import { cpSync, readFileSync, rmSync, unlinkSync, writeFileSync, mkdirSync } fr
 import { join } from "node:path";
 import { test } from "node:test";
 import { OCR } from "../src/models.ts";
-import { parseDocument } from "../src/parse.ts";
+import { parseDocument, scannedBlocks } from "../src/parse.ts";
+import { loadProject } from "../src/project.ts";
+import { Store } from "../src/store.ts";
+import { sync } from "../src/sync.ts";
 import { pageRanges } from "../src/terminal.ts";
 import { corpus, createProject, modelCache } from "./helpers.ts";
 
@@ -57,6 +60,53 @@ test("images are read by the next sync when the languages could not be downloade
   cpSync(join(modelCache, OCR.name), join(models, OCR.name), { recursive: true });
   assert.equal(run("sync").stdout, "0 added, 1 updated, 0 removed, 0 unchanged\n");
   assert.equal(run("verify", "abonó USD 18.350").status, 0);
+});
+
+test("words of a scan keep their order, except when there are columns", () => {
+  const item = (text: string, x: number, y: number, width: number, height: number) => ({ text, x, y, width, height });
+  // Real positions: "un" has no tall letters, so its top is lower than the rest of its line.
+  const textItems = [
+    item("primera del libro: si no encontramos", 99, 149, 250, 9), item("un", 99, 170, 13, 6), item("culpable de las", 116, 167, 74, 12),
+    item("cosas", 194, 170, 30, 9), item("paces de responsabilizar", 99, 184, 120, 12), item("a", 225, 188, 5, 6), item("un", 233, 188, 13, 6),
+    item("animal.", 250, 185, 50, 12), item("El miedo", 114, 203, 48, 9),
+  ] as never[];
+  const text = scannedBlocks({ pageNum: 1, width: 495, textItems, blocks: [] }).map((block) => block.text);
+  assert.deepEqual(text, ["primera del libro: si no encontramos\nun culpable de las cosas\npaces de responsabilizar a un animal.", "El miedo"]);
+  const column = (value: string, x: number) => ({ kind: "paragraph", text: value, bbox: { x, y: 100, width: 200, height: 300 }, textItemIndices: [] });
+  const blocks = [column("izquierda", 20), column("derecha", 260)] as never[];
+  assert.deepEqual(scannedBlocks({ pageNum: 1, width: 495, textItems, blocks }).map((block) => block.text), ["izquierda", "derecha"]);
+});
+
+test("scans are read after the text of all the documents", async (t) => {
+  const { base, root, dataHome, write } = createProject(t, { "docs/z.md": "Texto." });
+  write("quodix.config.json", CONFIG);
+  cpSync(RECEIPT, join(root, "docs", "a.pdf"));
+  const names = ["HOME", "LOCALAPPDATA", "XDG_DATA_HOME"];
+  const saved = names.map((name) => process.env[name]);
+  for (const name of names) process.env[name] = dataHome;
+  const store = new Store(join(base, "index"));
+  const order: string[] = [];
+  const replace = store.replaceDocument.bind(store);
+  store.replaceDocument = (path, ...rest) => { order.push(path); replace(path, ...rest); };
+  try {
+    const { added, updated } = await sync(loadProject(root), store);
+    assert.deepEqual([order, added.length, updated], [["docs/a.pdf", "docs/z.md", "docs/a.pdf"], 2, []]);
+    assert.equal(store.documents()[0]!.ocrPending, false);
+  } finally {
+    store.close();
+    names.forEach((name, i) => (saved[i] === undefined ? delete process.env[name] : (process.env[name] = saved[i])));
+  }
+});
+
+test("contact details are found by what they are", (t) => {
+  const { write, run } = createProject(t, {
+    "docs/cv.md": "# Marta Ejemplo\n\nLima · +51 412 555 01 01 · marta@ejemplo.example",
+    "docs/otro.md": "# Manual\n\nEl sistema electrónico controla la apertura.",
+  });
+  write("quodix.config.json", CONFIG);
+  run("sync");
+  assert.match(run("search", "¿Cual es mi correo electronico?").stdout, /^Evidence: unrated\n\ndocs\/cv\.md/);
+  assert.match(run("search", "telefono").stdout, /^Evidence: unrated\n\ndocs\/cv\.md/);
 });
 
 test("consecutive pages are shown as ranges", () => {

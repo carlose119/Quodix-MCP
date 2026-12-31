@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline as pipe } from "node:stream/promises";
 import { AutoModelForSequenceClassification, AutoTokenizer, env, pipeline } from "@huggingface/transformers";
+import { contactLabels } from "./chunk.ts";
 import { dataDir, UserError } from "./project.ts";
 import type { Store } from "./store.ts";
 
@@ -162,7 +163,7 @@ export const loadReranker = lazy(RERANKER, async () => {
 
 /** The file and its headings often say what a passage is about, such as the client or the version. */
 export const withContext = ({ path, section, text }: { path: string; section: string[]; text: string }): string =>
-  `${path.replace(/[/_.-]/g, " ")} | ${section.join(" | ")}\n${text}`;
+  `${path.replace(/[/_.-]/g, " ")} | ${[...section, ...contactLabels(`${section.join("\n")}\n${text}`)].join(" | ")}\n${text}`;
 
 /** The model was trained with these prefixes. */
 export async function embedQuery(query: string): Promise<number[]> {

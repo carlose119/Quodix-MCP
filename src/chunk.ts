@@ -12,6 +12,15 @@ export interface Chunk {
 /** Keeps chunks well under the 512-token limit of the embedding model. */
 const MAX_CHARS = 900;
 
+const LABELS: [RegExp, string][] = [
+  [/[\w.+-]+@[\w-]+\.\w/, "correo electrónico, email"],
+  [/(?:\+\d|\(\d{2,4}\))[\d\s().-]{6,}\d/, "teléfono, phone"],
+];
+
+/** Names contact details, because documents often show them without saying what they are. */
+export const contactLabels = (text: string): string[] =>
+  LABELS.flatMap(([pattern, label]) => (pattern.test(text) ? [label] : []));
+
 function splitLongText(text: string): string[] {
   const parts: string[] = [];
   let current = "";

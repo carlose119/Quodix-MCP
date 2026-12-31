@@ -36,6 +36,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/project.ts` | Configuration, folder boundaries and data location |
 | `src/parse.ts` | Reads each format into blocks with their location |
 | `src/chunk.ts` | Groups blocks into search chunks |
+| `src/database.ts` | Opens the databases safely for several processes |
 | `src/store.ts` | SQLite schema and writes |
 | `src/sync.ts` | Finds changes and updates the index |
 | `src/models.ts` | Downloads, checks and runs the local models |

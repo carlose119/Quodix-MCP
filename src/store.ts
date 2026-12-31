@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import type { Chunk } from "./chunk.ts";
+import { prepareDatabase } from "./database.ts";
 import type { Block, UnreadableReason } from "./parse.ts";
 import { UserError } from "./project.ts";
 
@@ -171,10 +172,7 @@ export class Store {
 
   private prepare(): void {
     sqliteVec.load(this.db);
-    this.db.pragma("journal_mode = WAL");
-    this.db.pragma("foreign_keys = ON");
-    // Overwrites deleted text, which would otherwise stay in the file.
-    this.db.pragma("secure_delete = ON");
+    prepareDatabase(this.db);
     if (this.version() !== INDEX_VERSION) {
       this.db.transaction(() => {
         // Another process may have updated it while this one waited.

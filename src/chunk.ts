@@ -14,7 +14,7 @@ const MAX_CHARS = 900;
 
 const LABELS: [RegExp, string][] = [
   [/[\w.+-]+@[\w-]+\.\w/, "correo electrónico, email"],
-  [/(?:\+\d|\(\d{2,4}\))[\d\s().-]{6,}\d/, "teléfono, phone"],
+  [/\+\d[\d\s().-]{6,}\d|\(\d{2,4}\)[\d\s-]{5,}\d/, "teléfono, phone"],
 ];
 
 /** Names contact details, because documents often show them without saying what they are. */

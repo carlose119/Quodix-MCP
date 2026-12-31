@@ -128,7 +128,7 @@ export function scannedBlocks(page: Pick<ParsedPage, "pageNum" | "width" | "text
     const previous = lines[index - 1];
     const height = line.bottom - line.y;
     // A paragraph starts with an indent or after a gap.
-    if (previous && line.x - margin < height && line.y - previous.bottom < height) {
+    if (previous && line.x - margin < height && line.y >= previous.y && line.y - previous.bottom < height) {
       const block = blocks.at(-1)!;
       const [x, y, width] = block.bbox!;
       const left = Math.min(x, line.x);

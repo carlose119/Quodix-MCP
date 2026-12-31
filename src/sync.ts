@@ -85,7 +85,7 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
   }));
 
   /** Read after all the text, because one scanned book can take minutes. */
-  const scans: { path: string; isRetry: boolean }[] = [];
+  const scans: { path: string; state: "new" | "changed" | "pending" }[] = [];
 
   for (const path of files) {
     const previous = known.get(path);
@@ -95,7 +95,7 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
       const data = await readFile(join(project.root, path));
       sha256 = createHash("sha256").update(data).digest("hex");
       if (previous?.sha256 === sha256 && !options.rebuild) {
-        if (previous.ocrPending) scans.push({ path, isRetry: true });
+        if (previous.ocrPending) scans.push({ path, state: "pending" });
         else report.unchanged++;
         continue;
       }
@@ -105,8 +105,13 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
       continue;
     }
     const hasImages = "unreadable" in content ? content.unreadable === "no_text" && /\.pdf$/i.test(path) : content.emptyPages.length > 0;
+    if (hasImages && previous && !previous.unreadable) {
+      // Its last version stays until the images of the new one have been read.
+      scans.push({ path, state: "changed" });
+      continue;
+    }
     store.replaceDocument(path, sha256, content, hasImages);
-    if (hasImages) scans.push({ path, isRetry: false });
+    if (hasImages) scans.push({ path, state: "new" });
     (previous ? report.updated : report.added).push(path);
   }
 
@@ -118,24 +123,27 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
     store.removeDocument(path);
     report.removed.push(path);
   }
-  for (const { path, isRetry } of scans) {
-    if (!(await loadOcr())) {
-      if (isRetry) report.unchanged++;
-      continue;
-    }
+  for (const { path, state } of scans) {
+    const hasOcr = (await loadOcr()) !== undefined;
+    if (!hasOcr && state === "pending") report.unchanged++;
+    if (!hasOcr && state !== "changed") continue;
+    let ocrFailed = false;
+    let sha256: string;
+    let content: DocumentContent;
     try {
       const data = await readFile(join(project.root, path));
-      let ocrFailed = false;
-      const content = await readContent(path, data, loadOcr, (error) => {
+      sha256 = createHash("sha256").update(data).digest("hex");
+      content = await readContent(path, data, loadOcr, (error) => {
         report.ocrError ??= `${path}: ${error}`;
         ocrFailed = true;
       });
-      store.replaceDocument(path, createHash("sha256").update(data).digest("hex"), content, ocrFailed);
-      if (isRetry) report.updated.push(path);
     } catch (error) {
-      // It stays pending, with the text that it already had.
+      // It keeps the text that it already had.
       report.failed.push({ path, error: (error as Error).message });
+      continue;
     }
+    store.replaceDocument(path, sha256, content, ocrFailed || !hasOcr);
+    if (state !== "new") report.updated.push(path);
   }
   report.unreadable = store.documents().flatMap(({ path, unreadable }) => (unreadable ? [{ path, reason: unreadable }] : []));
   report.partial = store.documents().flatMap(({ path, emptyPages: pages }) => (pages.length ? [{ path, pages }] : []));

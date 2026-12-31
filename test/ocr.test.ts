@@ -92,6 +92,11 @@ test("scans are read after the text of all the documents", async (t) => {
     const { added, updated } = await sync(loadProject(root), store);
     assert.deepEqual([order, added.length, updated], [["docs/a.pdf", "docs/z.md", "docs/a.pdf"], 2, []]);
     assert.equal(store.documents()[0]!.ocrPending, false);
+    // A scan that changes keeps its last text until the new one is complete.
+    order.length = 0;
+    writeFileSync(join(root, "docs", "a.pdf"), Buffer.concat([readFileSync(RECEIPT), Buffer.from("\n")]));
+    assert.deepEqual([(await sync(loadProject(root), store)).updated, order], [["docs/a.pdf"], ["docs/a.pdf"]]);
+    assert.equal(store.documents()[0]!.unreadable, null);
   } finally {
     store.close();
     names.forEach((name, i) => (saved[i] === undefined ? delete process.env[name] : (process.env[name] = saved[i])));

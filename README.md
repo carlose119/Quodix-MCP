@@ -47,11 +47,14 @@ quodix verify "thirty (30) days"   # checks a quote word for word, without AI
 - The estimate adds one to three seconds per search. Set `rerank` to `false` to turn it off and skip its 590 MB model.
 - `quodix verify` tolerates only spaces, line breaks, word breaks and quotation mark styles. A different number, word, sign or capital letter is reported as not found.
 - A verified quote exists in the document, but it can still be misleading out of context: "shall be renewed" is also part of "under no circumstances shall be renewed". Read the passage shown.
-- `quodix sync` lists the files it cannot read, such as scans, damaged files and password-protected files.
+- PDF pages that are images are read with OCR in Spanish and English, on your computer. The first time it downloads 6 MB more. OCR can confuse letters and numbers, so those passages say `read from an image`: compare them with the original.
+- `quodix sync` lists the files it cannot read, such as damaged or password-protected files.
 - If the index is damaged, `quodix sync --rebuild` creates it again.
 - To exclude files, create `.quodixignore` in the project folder. It uses the `.gitignore` syntax.
 - Folders must be inside the project. Symbolic links are skipped.
-- The index contains the text of your documents, unencrypted. It is stored in your user data folder, outside the project.
+- Each project keeps its index and its history in its own `.quodix` folder. They contain the text of your documents, unencrypted. Git ignores that folder, but be careful when you copy or share the project, or if it is in a synced folder such as OneDrive.
+- An index created on another computer is never used, because it could have false text. `quodix sync` creates it again.
+- The models are in your user data folder, shared by all the projects.
 
 Optional settings in `quodix.config.json`:
 

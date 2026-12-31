@@ -9,7 +9,7 @@ import type { Block, UnreadableReason } from "./parse.ts";
 import { UserError } from "./project.ts";
 
 /** Increase it whenever a table of the index changes. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 const DROP_INDEX = `
   DROP TABLE IF EXISTS blocks;
@@ -25,13 +25,15 @@ const SCHEMA = `
     path TEXT NOT NULL UNIQUE,
     sha256 TEXT NOT NULL,
     unreadable TEXT,
-    empty_pages TEXT NOT NULL DEFAULT '[]'
+    empty_pages TEXT NOT NULL DEFAULT '[]',
+    ocr_pending INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS blocks (
     document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     kind TEXT NOT NULL,
     page INTEGER,
+    ocr INTEGER,
     bbox TEXT,
     paragraph INTEGER,
     first_line INTEGER,
@@ -63,6 +65,8 @@ export interface StoredDocument {
   sha256: string;
   unreadable: UnreadableReason | null;
   emptyPages: number[];
+  /** Some pages are images that could not be read yet, because the languages were not available. */
+  ocrPending: boolean;
 }
 
 export interface ChunkFilter {
@@ -75,6 +79,8 @@ export interface ChunkFilter {
 /** Depends on the format: PDF files have pages, DOCX files paragraphs, and the others lines. */
 export interface Location {
   page?: number;
+  /** The text was read from an image, so it may have mistakes. */
+  ocr?: true;
   paragraphs?: [number, number];
   lines?: [number, number];
 }
@@ -92,7 +98,7 @@ export interface DocumentBlocks {
   id: number;
   path: string;
   sha256: string;
-  blocks: { text: string; page: number | null; paragraph: number | null; firstLine: number | null }[];
+  blocks: { text: string; page: number | null; ocr: number | null; paragraph: number | null; firstLine: number | null }[];
 }
 
 const citationId = (path: string, sha256: string, chunk: Chunk): string =>
@@ -193,24 +199,25 @@ export class Store {
   }
 
   documents(): StoredDocument[] {
-    const rows = this.db.prepare("SELECT path, sha256, unreadable, empty_pages AS emptyPages FROM documents ORDER BY path").all();
-    return (rows as (StoredDocument & { emptyPages: string })[]).map((row) => ({ ...row, emptyPages: JSON.parse(row.emptyPages) }));
+    const rows = this.db.prepare("SELECT path, sha256, unreadable, empty_pages AS emptyPages, ocr_pending AS ocrPending FROM documents ORDER BY path").all();
+    return (rows as (Omit<StoredDocument, "emptyPages" | "ocrPending"> & { emptyPages: string; ocrPending: number })[])
+      .map((row) => ({ ...row, emptyPages: JSON.parse(row.emptyPages), ocrPending: row.ocrPending === 1 }));
   }
 
   /** Replaces a document in one transaction, so readers see the old version or the new one. */
-  replaceDocument(path: string, sha256: string, content: DocumentContent): void {
+  replaceDocument(path: string, sha256: string, content: DocumentContent, ocrPending = false): void {
     this.db.transaction(() => {
       this.removeDocument(path);
       const unreadable = "unreadable" in content ? content.unreadable : null;
       const emptyPages = "unreadable" in content ? [] : content.emptyPages;
-      const id = this.db.prepare("INSERT INTO documents (path, sha256, unreadable, empty_pages) VALUES (?, ?, ?, ?)")
-        .run(path, sha256, unreadable, JSON.stringify(emptyPages)).lastInsertRowid;
+      const id = this.db.prepare("INSERT INTO documents (path, sha256, unreadable, empty_pages, ocr_pending) VALUES (?, ?, ?, ?, ?)")
+        .run(path, sha256, unreadable, JSON.stringify(emptyPages), Number(ocrPending)).lastInsertRowid;
       if ("unreadable" in content) return;
 
       const addBlock = this.db.prepare(`INSERT INTO blocks
-        (document_id, position, kind, page, bbox, paragraph, first_line, last_line, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        (document_id, position, kind, page, ocr, bbox, paragraph, first_line, last_line, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       content.blocks.forEach((block, position) => addBlock.run(
-        id, position, block.kind, block.page ?? null, block.bbox ? JSON.stringify(block.bbox) : null,
+        id, position, block.kind, block.page ?? null, block.ocr ? 1 : null, block.bbox ? JSON.stringify(block.bbox) : null,
         block.paragraph ?? null, block.lines?.[0] ?? null, block.lines?.[1] ?? null, block.text,
       ));
 
@@ -266,14 +273,14 @@ export class Store {
   }
 
   hits(chunkIds: number[]): SearchHit[] {
-    const find = this.db.prepare(`SELECT c.citation_id AS citationId, d.path, d.sha256, c.section, c.text, min(b.page) AS page,
+    const find = this.db.prepare(`SELECT c.citation_id AS citationId, d.path, d.sha256, c.section, c.text, min(b.page) AS page, max(b.ocr) AS ocr,
         min(b.paragraph) AS firstParagraph, max(b.paragraph) AS lastParagraph,
         min(b.first_line) AS firstLine, max(b.last_line) AS lastLine
       FROM chunks c JOIN documents d ON d.id = c.document_id
         JOIN blocks b ON b.document_id = c.document_id AND b.position BETWEEN c.first_block AND c.last_block
       WHERE c.id = ? GROUP BY c.id`);
     return chunkIds.flatMap((id) => {
-      const row = find.get(id) as (Record<"page" | "firstParagraph" | "lastParagraph" | "firstLine" | "lastLine", number | null>
+      const row = find.get(id) as (Record<"page" | "ocr" | "firstParagraph" | "lastParagraph" | "firstLine" | "lastLine", number | null>
         & { citationId: string; path: string; sha256: string; section: string; text: string }) | undefined;
       if (!row) return [];
       return [{
@@ -283,6 +290,7 @@ export class Store {
         section: JSON.parse(row.section) as string[],
         text: row.text,
         ...(row.page !== null && { page: row.page }),
+        ...(row.ocr !== null && { ocr: true as const }),
         ...(row.firstParagraph !== null && { paragraphs: [row.firstParagraph, row.lastParagraph!] as [number, number] }),
         ...(row.firstLine !== null && { lines: [row.firstLine, row.lastLine!] as [number, number] }),
       }];
@@ -309,7 +317,7 @@ export class Store {
       "SELECT id, path, sha256 FROM documents WHERE unreadable IS NULL AND (@path IS NULL OR path = @path) ORDER BY path",
     ).all({ path: path ?? null }) as Omit<DocumentBlocks, "blocks">[];
     const blocks = this.db.prepare(
-      "SELECT text, page, paragraph, first_line AS firstLine FROM blocks WHERE document_id = ? ORDER BY position");
+      "SELECT text, page, ocr, paragraph, first_line AS firstLine FROM blocks WHERE document_id = ? ORDER BY position");
     for (const document of documents) {
       yield { ...document, blocks: blocks.all(document.id) as DocumentBlocks["blocks"] };
     }

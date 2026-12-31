@@ -3,18 +3,19 @@ import { createReadStream, existsSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
+import { isOwnData, projectDataDir } from "./data.ts";
 import { History } from "./history.ts";
 import { findLinks } from "./link.ts";
-import { EMBEDDER, modelsDir, RERANKER } from "./models.ts";
+import { EMBEDDER, modelsDir, OCR, RERANKER } from "./models.ts";
 import type { UnreadableReason } from "./parse.ts";
-import { fileState, loadProject, projectDataDir, type Project } from "./project.ts";
+import { fileState, loadProject, type Project } from "./project.ts";
 import { DamagedIndexError, Store } from "./store.ts";
-import { print } from "./terminal.ts";
+import { pageRanges, print } from "./terminal.ts";
 
 const UNREADABLE: Record<UnreadableReason, string> = {
   encrypted: "It is password-protected. Replace it with a copy without a password.",
   corrupt: "It is damaged or not a valid file. Replace it with a good copy.",
-  no_text: "It has no text. If it is a scan, replace it with a file that has a text layer.",
+  no_text: "No text was found in it, not even in its images.",
   too_large: "It is too large. Split it into smaller files.",
   not_utf8: "It is not UTF-8 text. Save it as UTF-8.",
 };
@@ -45,6 +46,9 @@ function checkDataFolder(dataDir: string): void {
 async function checkIndex(project: Project, dataDir: string): Promise<void> {
   // Opening it would create it.
   if (!existsSync(join(dataDir, "index.db"))) return report("warning", 'Index: not created yet. Run "quodix sync".');
+  if (!isOwnData(project.root)) {
+    return report("warning", 'Index: not created on this computer, so it is not used. Run "quodix sync" to create it.');
+  }
   let store: Store | undefined;
   try {
     if (Store.isOutdated(dataDir)) {
@@ -52,8 +56,8 @@ async function checkIndex(project: Project, dataDir: string): Promise<void> {
     }
     store = new Store(dataDir);
     if (!store.isHealthy()) throw new DamagedIndexError();
-    const { indexed, unreadable, pending } = store.coverage();
-    const summary = `Index: ${indexed} searchable, ${unreadable} unreadable`;
+    const { indexed, unreadable, pending, partial } = store.coverage();
+    const summary = `Index: ${indexed} searchable${partial ? ` (${partial} only in part)` : ""}, ${unreadable} unreadable`;
     if (!indexed) {
       report("warning", 'Index: no document can be searched. Add documents to the folders of the project and run "quodix sync".');
     } else if (pending) {
@@ -72,9 +76,11 @@ async function checkFiles(project: Project, store: Store): Promise<void> {
   for (const { path, unreadable, emptyPages } of documents) {
     if (unreadable) report("warning", `Unreadable: ${path}. ${UNREADABLE[unreadable]}`);
     if (emptyPages.length) {
-      report("warning", `Pages without text: ${path} (${emptyPages.join(", ")}). If they are scans, replace the file with one that has a text layer.`);
+      report("warning", `Pages without text: ${path} (${pageRanges(emptyPages)}). They may be blank, or have images without readable text.`);
     }
   }
+  const images = documents.filter((document) => document.ocrPending).length;
+  if (images) report("warning", `Images: ${images} files have pages that were not read yet. Run "quodix sync".`);
   let changed = 0;
   const closed: string[] = [];
   for (const { path, sha256 } of documents) {
@@ -112,10 +118,11 @@ async function checkModel({ name, files }: typeof EMBEDDER): Promise<void> {
   else if (!failed) report("ok", `Model ${name}: complete`);
 }
 
-function checkHistory({ history: { enabled, retentionDays } }: Project, dataDir: string): void {
+function checkHistory(project: Project, dataDir: string): void {
+  const { enabled, retentionDays } = project.history;
   if (!enabled) return report("ok", "History: turned off");
   // Opening it would create it.
-  if (!History.exists(dataDir)) return report("ok", "History: no searches yet");
+  if (!History.exists(dataDir) || !isOwnData(project.root)) return report("ok", "History: no searches yet");
   try {
     new History(dataDir, retentionDays).close();
     report("ok", "History: can be opened");
@@ -148,6 +155,8 @@ export async function runDoctor(args: string[]): Promise<void> {
   await checkIndex(project, dataDir);
   await checkModel(EMBEDDER);
   if (project.retrieval.rerank) await checkModel(RERANKER);
+  // Only downloaded when a document has images.
+  if (existsSync(join(modelsDir(), OCR.name))) await checkModel(OCR);
   checkHistory(project, dataDir);
   checkAgents(project);
 }

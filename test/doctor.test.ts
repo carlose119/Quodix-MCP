@@ -22,13 +22,15 @@ function setUp(t: TestContext, files: Record<string, string>, config: object = {
     assert.match(lines.at(-1)!, /^(ok|warning|problem) +.*agent/i);
     return { status, lines: lines.filter((line) => !/^\w+ +(Agent|No agent)/.test(line)) };
   };
-  const indexFolder = () => join(project.dataDir, "projects", readdirSync(join(project.dataDir, "projects"))[0]!);
+  const indexFolder = () => join(project.root, ".quodix");
   return { ...project, doctor, indexFolder };
 }
 
 const CONFIGURATION = "ok      Configuration: 1 folder";
 const HISTORY = "ok      History: no searches yet";
 const MODEL = "ok      Model multilingual-e5-small: complete";
+/** Only checked when a document needed it. The shared folder of the tests always has it. */
+const OCR_MODEL = "ok      Model tesseract-spa-eng: complete";
 const writable = (folder: string) => `ok      Data folder: ${folder} can be written`;
 
 test("doctor finds nothing wrong in a healthy project and changes nothing", (t) => {
@@ -43,27 +45,30 @@ test("doctor finds nothing wrong in a healthy project and changes nothing", (t) 
       "ok      Index: 2 searchable, 0 unreadable",
       "ok      Files: no changes since the last sync",
       MODEL,
+      OCR_MODEL,
       HISTORY,
     ],
   });
-  assert.deepEqual(readdirSync(indexFolder()), ["index.db"]);
+  assert.deepEqual(readdirSync(indexFolder()).sort(), [".gitignore", "index.db", "owner"]);
   assert.deepEqual(readFileSync(join(indexFolder(), "index.db")), index);
-  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
+  assert.deepEqual(readdirSync(root).sort(), [".quodix", "docs", "quodix.config.json"]);
 });
 
 test("doctor does not create the index of a project that was never synced", (t) => {
-  const { dataDir, doctor } = setUp(t, { "docs/a.md": "uno" });
+  const { root, dataDir, doctor } = setUp(t, { "docs/a.md": "uno" });
   assert.deepEqual(doctor(), {
     status: 0,
     lines: [
       CONFIGURATION,
-      writable(dataDir),
+      writable(root),
       'warning Index: not created yet. Run "quodix sync".',
       MODEL,
+      OCR_MODEL,
       HISTORY,
     ],
   });
   assert.deepEqual(readdirSync(dataDir), ["models"]);
+  assert.deepEqual(readdirSync(root).sort(), ["docs", "quodix.config.json"]);
 });
 
 test("doctor stops at a wrong configuration and rejects arguments", (t) => {
@@ -84,17 +89,17 @@ test("doctor stops at a wrong configuration and rejects arguments", (t) => {
 });
 
 test("doctor reports a data folder that cannot be written", { skip: ignoresPermissions }, (t) => {
-  const { dataDir, doctor } = setUp(t, {});
+  const { root, doctor } = setUp(t, {});
   const windows = process.platform === "win32";
-  if (windows) execFileSync("icacls", [dataDir, "/deny", "*S-1-1-0:(WD,AD)"]);
-  else chmodSync(dataDir, 0o555);
+  if (windows) execFileSync("icacls", [root, "/deny", "*S-1-1-0:(WD,AD)"]);
+  else chmodSync(root, 0o555);
   const { status, lines } = doctor();
-  if (windows) execFileSync("icacls", [dataDir, "/remove:d", "*S-1-1-0"]);
-  else chmodSync(dataDir, 0o755);
+  if (windows) execFileSync("icacls", [root, "/remove:d", "*S-1-1-0"]);
+  else chmodSync(root, 0o755);
   assert.equal(status, 1);
   assert.match(lines[1]!, /^problem Data folder: E(PERM|ACCES).* Give your user permission to write in it\.$/);
   // The other checks continue.
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
 });
 
 test("doctor reports an empty, unfinished or damaged index", (t) => {
@@ -120,7 +125,7 @@ test("doctor reports an empty, unfinished or damaged index", (t) => {
   const check = () => {
     const { status, lines } = doctor();
     // The files cannot be compared, but the other checks continue.
-    assert.deepEqual(lines.slice(3), [MODEL, HISTORY]);
+    assert.deepEqual(lines.slice(3), [MODEL, OCR_MODEL, HISTORY]);
     return { status, line: lines[2] };
   };
   // Damage inside the file, which still opens.
@@ -153,10 +158,10 @@ trailer<</Root 1 0 R>>
   const { status, lines } = doctor();
   assert.equal(status, 0);
   assert.deepEqual(lines.slice(2, 6), [
-    "ok      Index: 2 searchable, 2 unreadable",
+    "ok      Index: 2 searchable (1 only in part), 2 unreadable",
     "warning Unreadable: docs/bad.pdf. It is damaged or not a valid file. Replace it with a good copy.",
     "warning Unreadable: docs/latin1.txt. It is not UTF-8 text. Save it as UTF-8.",
-    "warning Pages without text: docs/scan.pdf (2). If they are scans, replace the file with one that has a text layer.",
+    "warning Pages without text: docs/scan.pdf (2). They may be blank, or have images without readable text.",
   ]);
 });
 
@@ -221,10 +226,10 @@ test("doctor checks the history only when it is turned on", (t) => {
 });
 
 test("doctor does not empty an index from an older version", (t) => {
-  const { dataDir, write, run } = createProject(t, { "docs/a.md": "a" });
+  const { root, write, run } = createProject(t, { "docs/a.md": "a" });
   write("quodix.config.json", JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], retrieval: { rerank: false } }));
   run("sync");
-  const file = join(dataDir, "projects", readdirSync(join(dataDir, "projects"))[0]!, "index.db");
+  const file = join(root, ".quodix", "index.db");
   const open = () => new Database(file);
   let index = open();
   index.pragma("user_version = 1");

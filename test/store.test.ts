@@ -24,7 +24,7 @@ test("replacing or removing a document leaves no old text behind", (t) => {
   assert.deepEqual([count("preaviso"), count("nuevo")], [0, 1]);
   store.replaceDocument("a.md", "3", { unreadable: "corrupt" });
   assert.equal(count("nuevo"), 0);
-  assert.deepEqual(store.documents(), [{ path: "a.md", sha256: "3", unreadable: "corrupt", emptyPages: [] }]);
+  assert.deepEqual(store.documents(), [{ path: "a.md", sha256: "3", unreadable: "corrupt", emptyPages: [], ocrPending: false }]);
   store.removeDocument("a.md");
   assert.deepEqual(store.documents(), []);
   store.close();

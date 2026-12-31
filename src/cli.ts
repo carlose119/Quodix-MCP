@@ -2,19 +2,20 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { openDataDir } from "./data.ts";
 import { runDoctor } from "./doctor.ts";
 import { runEval } from "./eval.ts";
 import { History } from "./history.ts";
 import { runLink } from "./link.ts";
 import { download, embedPending, RERANKER } from "./models.ts";
 import { FILE_TYPES } from "./parse.ts";
-import { initProject, loadProject, projectDataDir, projectFile, projectFolder, UserError } from "./project.ts";
+import { initProject, loadProject, projectFile, projectFolder, UserError } from "./project.ts";
 import { search } from "./search.ts";
 import { serve } from "./server.ts";
 import { Session } from "./session.ts";
 import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
-import { print, warn } from "./terminal.ts";
+import { pageRanges, print, warn } from "./terminal.ts";
 import { verifyQuote } from "./verify.ts";
 
 const HELP = `Usage: quodix <command>
@@ -47,7 +48,7 @@ Run the other commands from the project folder.
 const REASONS = {
   encrypted: "password-protected",
   corrupt: "damaged or not a valid file",
-  no_text: "no text; it may be a scan",
+  no_text: "no text, not even in its images",
   not_utf8: "not UTF-8 text",
   too_large: "too large",
 };
@@ -61,13 +62,14 @@ function init(args: string[]): void {
 async function runSync(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { rebuild: { type: "boolean" } } });
   const project = loadProject(process.cwd());
-  const dataDir = projectDataDir(project.root);
+  const dataDir = openDataDir(project.root);
   const store = values.rebuild ? Store.rebuild(dataDir) : new Store(dataDir);
   try {
     const report = await sync(project, store, values);
     console.log(`${report.added.length} added, ${report.updated.length} updated, ${report.removed.length} removed, ${report.unchanged} unchanged`);
     for (const { path, reason } of report.unreadable) warn(`Unreadable: ${path} (${REASONS[reason]})`);
-    for (const { path, pages } of report.partial) warn(`Pages without text: ${path} (${pages.join(", ")}); they may be scans`);
+    for (const { path, pages } of report.partial) warn(`Pages without text: ${path} (${pageRanges(pages)}); they may be blank or have images without text`);
+    if (report.ocrError) warn(`The pages that are images were not read. ${report.ocrError}\nRun "quodix sync" again to read them.`);
     for (const path of report.skippedLinks) warn(`Skipped symbolic link: ${path}`);
     for (const { path, error } of report.failed) warn(`Failed: ${path} (${error})`);
     if (report.failed.length) process.exitCode = 1;
@@ -101,10 +103,11 @@ const EVIDENCE = {
 const range = (name: string, [first, last]: [number, number]) =>
   first === last ? `${name} ${first}` : `${name}s ${first}-${last}`;
 
-function describeLocation({ path, page, paragraphs, lines, section }: Location & { path: string; section: string[] }): string {
+function describeLocation({ path, page, ocr, paragraphs, lines, section }: Location & { path: string; section: string[] }): string {
   return [
     path,
     ...(page ? [`page ${page}`] : []),
+    ...(ocr ? ["read from an image"] : []),
     ...(paragraphs ? [range("paragraph", paragraphs)] : []),
     ...(lines ? [range("line", lines)] : []),
     ...section.slice(-1),
@@ -129,7 +132,7 @@ async function runSearch(args: string[]): Promise<void> {
   const folder = values.folder === undefined ? undefined : projectFolder(project, values.folder);
   const type = values.type?.toLowerCase().replace(/^\./, "");
   if (type !== undefined && !FILE_TYPES.includes(type)) throw new UserError(`Unknown type: ${values.type}. Use ${FILE_TYPES.join(", ")}`);
-  const store = new Store(projectDataDir(project.root));
+  const store = new Store(openDataDir(project.root));
   try {
     const { evidence, results, coverage, warnings } = await search(store, query, { ...project.retrieval, folder, type });
     if (results.length) print(`${EVIDENCE[evidence]}\n`);
@@ -160,7 +163,7 @@ async function runVerify(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { file: { type: "string" } } });
   if (!positionals.length) throw new UserError('Missing quote. Example: quodix verify "thirty days"');
   const project = loadProject(process.cwd());
-  const store = new Store(projectDataDir(project.root));
+  const store = new Store(openDataDir(project.root));
   try {
     const file = values.file === undefined ? undefined : projectFile(project, process.cwd(), values.file);
     const { status, matches, coverage } = await verifyQuote(project, store, positionals.join(" "), file);
@@ -194,7 +197,7 @@ function runHistory(args: string[]): void {
     }
   }
   const project = loadProject(process.cwd());
-  const history = new History(projectDataDir(project.root), project.history.retentionDays);
+  const history = new History(openDataDir(project.root), project.history.retentionDays);
   try {
     if (action === "purge") {
       const { deleted, erased } = history.purge(values.before);

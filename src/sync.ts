@@ -4,8 +4,9 @@ import { readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import ignore from "ignore";
 import { chunkBlocks } from "./chunk.ts";
-import { isSupported, parseDocument, UnreadableError, type UnreadableReason } from "./parse.ts";
-import type { Project } from "./project.ts";
+import { download, modelsDir, OCR } from "./models.ts";
+import { isSupported, parseDocument, UnreadableError, type LoadOcr, type UnreadableReason } from "./parse.ts";
+import { DATA_FOLDER, type Project } from "./project.ts";
 import type { DocumentContent, Store } from "./store.ts";
 
 export interface SyncReport {
@@ -19,6 +20,8 @@ export interface SyncReport {
   partial: { path: string; pages: number[] }[];
   /** Files and folders that could not be processed. Their last indexed version is kept. */
   failed: { path: string; error: string }[];
+  /** Why the pages that are images could not be read. The next sync tries again. */
+  ocrError?: string;
   /** Symbolic links are never followed. */
   skippedLinks: string[];
 }
@@ -40,6 +43,7 @@ function findFiles(project: Project): { files: string[]; links: string[]; failed
     for (const entry of entries) {
       const absolute = join(directory, entry.name);
       const path = relative(project.root, absolute).replaceAll(sep, "/");
+      if (path === DATA_FOLDER) continue;
       if (rules.ignores(entry.isDirectory() ? `${path}/` : path)) continue;
       if (entry.isSymbolicLink()) links.add(path);
       else if (entry.isDirectory()) walk(absolute);
@@ -55,9 +59,10 @@ function findFiles(project: Project): { files: string[]; links: string[]; failed
   };
 }
 
-async function readContent(path: string, data: Buffer): Promise<DocumentContent> {
+async function readContent(path: string, data: Buffer, loadOcr: LoadOcr, onOcrError: (message: string) => void): Promise<DocumentContent> {
   try {
-    const { blocks, emptyPages } = await parseDocument(path, data);
+    const { blocks, emptyPages, ocrError } = await parseDocument(path, data, loadOcr);
+    if (ocrError) onOcrError(ocrError);
     return { blocks, emptyPages, chunks: chunkBlocks(blocks) };
   } catch (error) {
     if (error instanceof UnreadableError) return { unreadable: error.reason };
@@ -72,23 +77,37 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
     added: [], updated: [], removed: [], unchanged: 0, unreadable: [], partial: [], failed, skippedLinks: links,
   };
 
+  // Downloaded once, and only when a document needs it.
+  let ocr: Promise<string | undefined> | undefined;
+  let languagesMissing = false;
+  const loadOcr = () => (ocr ??= download(OCR).then(() => join(modelsDir(), OCR.name), (error: Error) => {
+    report.ocrError = error.message;
+    languagesMissing = true;
+    return undefined;
+  }));
+
   for (const path of files) {
     const previous = known.get(path);
     let sha256: string;
     let content: DocumentContent;
+    let ocrFailed = false;
     try {
       const data = await readFile(join(project.root, path));
       sha256 = createHash("sha256").update(data).digest("hex");
-      if (previous?.sha256 === sha256 && !options.rebuild) {
+      if (previous?.sha256 === sha256 && !options.rebuild && !(previous.ocrPending && await loadOcr())) {
         report.unchanged++;
         continue;
       }
-      content = await readContent(path, data);
+      content = await readContent(path, data, loadOcr, (error) => {
+        report.ocrError ??= `${path}: ${error}`;
+        ocrFailed = true;
+      });
     } catch (error) {
       report.failed.push({ path, error: (error as Error).message });
       continue;
     }
-    store.replaceDocument(path, sha256, content);
+    const hasImages = "unreadable" in content ? content.unreadable === "no_text" && /\.pdf$/i.test(path) : content.emptyPages.length > 0;
+    store.replaceDocument(path, sha256, content, hasImages && (languagesMissing || ocrFailed));
     (previous ? report.updated : report.added).push(path);
   }
 

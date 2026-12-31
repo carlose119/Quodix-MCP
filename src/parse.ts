@@ -1,5 +1,5 @@
 import { extname } from "node:path";
-import { LiteParse } from "@llamaindex/liteparse";
+import { LiteParse, type LiteParseConfig, type ParsedPage } from "@llamaindex/liteparse";
 import mammoth from "mammoth";
 
 export interface Block {
@@ -10,6 +10,8 @@ export interface Block {
   level?: number;
   /** PDF: physical page, starting at 1. */
   page?: number;
+  /** PDF: the text was read from an image, so it may have mistakes. */
+  ocr?: true;
   /** PDF: x, y, width and height in points, from the top left of the page. */
   bbox?: [number, number, number, number];
   /** DOCX: position among the non-empty paragraphs and tables of the body, starting at 1. */
@@ -26,7 +28,7 @@ export class UnreadableError extends Error {
   }
 }
 
-const parsers: Record<string, (data: Buffer) => ParsedDocument | Promise<ParsedDocument>> = {
+const parsers: Record<string, (data: Buffer, loadOcr?: LoadOcr) => ParsedDocument | Promise<ParsedDocument>> = {
   ".pdf": parsePdf,
   ".docx": async (data) => ({ blocks: await parseDocx(data), emptyPages: [] }),
   ".md": (data) => ({ blocks: parseLines(data, true), emptyPages: [] }),
@@ -39,31 +41,33 @@ export const isSupported = (path: string): boolean => extname(path).toLowerCase(
 
 export interface ParsedDocument {
   blocks: Block[];
-  /** PDF pages without text. They may be scans, or just blank. */
+  /** PDF pages where no text was found, not even in their images. */
   emptyPages: number[];
+  /** Why the pages that are images could not be read. */
+  ocrError?: string;
 }
 
-export async function parseDocument(path: string, data: Buffer): Promise<ParsedDocument> {
-  const parsed = await parsers[extname(path).toLowerCase()]!(data);
+/** Returns the folder with the languages of Tesseract, or nothing when they are not available. */
+export type LoadOcr = () => Promise<string | undefined>;
+
+export async function parseDocument(path: string, data: Buffer, loadOcr?: LoadOcr): Promise<ParsedDocument> {
+  const parsed = await parsers[extname(path).toLowerCase()]!(data, loadOcr);
   const { blocks } = parsed;
   if (!blocks.length) throw new UnreadableError("no_text");
   return parsed;
 }
 
-async function parsePdf(data: Buffer): Promise<ParsedDocument> {
-  // LiteParse would try to convert other formats, and an empty file is a common failed download.
-  if (!data.subarray(0, 1024).includes("%PDF-")) throw new UnreadableError("corrupt");
+async function readPages(data: Buffer, config: Partial<LiteParseConfig>) {
   const parser = new LiteParse({
     outputFormat: "markdown",
     extractBlocks: true,
-    ocrEnabled: false,
     // The default replaces typographic quotes and dashes, so quotes would not be verbatim.
     normalizePunctuation: false,
     quiet: true,
+    ...config,
   });
-  let result;
   try {
-    result = await parser.parse(data);
+    return (await parser.parse(data)).pages;
   } catch (error) {
     const message = String((error as Error).message);
     if (/password/i.test(message)) throw new UnreadableError("encrypted", { cause: error });
@@ -71,25 +75,50 @@ async function parsePdf(data: Buffer): Promise<ParsedDocument> {
     // Anything else may not be the file's fault, so it is not recorded as unreadable.
     throw error;
   }
-  const blocks = result.pages.flatMap((page) =>
-    (page.blocks ?? []).flatMap((block): Block[] => {
-      const rows = [...(block.header ? [block.header] : []), ...(block.rows ?? [])];
-      const text = rows.length
-        ? rows.map((row) => row.map((cell) => cell.text).join(" | ")).join("\n")
-        : (block.lines?.join("\n") ?? [block.marker, block.text].filter(Boolean).join(" "));
-      if (!text.trim()) return [];
-      const { x, y, width, height } = block.bbox ?? {};
-      return [{
-        kind: rows.length ? "table" : block.kind === "heading" || block.kind === "code" ? block.kind : "text",
-        text,
-        page: page.pageNum,
-        ...(block.kind === "heading" && { level: block.level ?? 1 }),
-        ...(block.bbox && { bbox: [x!, y!, width!, height!] as Block["bbox"] }),
-      }];
-    }),
-  );
-  const pagesWithText = new Set(blocks.map((block) => block.page));
-  return { blocks, emptyPages: result.pages.map((page) => page.pageNum).filter((page) => !pagesWithText.has(page)) };
+}
+
+function pageBlocks(page: ParsedPage, ocr: boolean): Block[] {
+  return (page.blocks ?? []).flatMap((block): Block[] => {
+    const rows = [...(block.header ? [block.header] : []), ...(block.rows ?? [])];
+    const text = rows.length
+      ? rows.map((row) => row.map((cell) => cell.text).join(" | ")).join("\n")
+      : (block.lines?.join("\n") ?? [block.marker, block.text].filter(Boolean).join(" "));
+    if (!text.trim()) return [];
+    const { x, y, width, height } = block.bbox ?? {};
+    return [{
+      kind: rows.length ? "table" : block.kind === "heading" || block.kind === "code" ? block.kind : "text",
+      text,
+      page: page.pageNum,
+      ...(ocr && { ocr }),
+      ...(block.kind === "heading" && { level: block.level ?? 1 }),
+      ...(block.bbox && { bbox: [x!, y!, width!, height!] as Block["bbox"] }),
+    }];
+  });
+}
+
+async function parsePdf(data: Buffer, loadOcr?: LoadOcr): Promise<ParsedDocument> {
+  // LiteParse would try to convert other formats, and an empty file is a common failed download.
+  if (!data.subarray(0, 1024).includes("%PDF-")) throw new UnreadableError("corrupt");
+  const pages = new Map((await readPages(data, { ocrEnabled: false })).map((page) => [page.pageNum, pageBlocks(page, false)]));
+  const emptyPages = () => [...pages].filter(([, blocks]) => !blocks.length).map(([page]) => page);
+
+  // Only the pages without text, because reading an image is slower and can confuse letters or numbers.
+  const images = emptyPages();
+  let ocrError: string | undefined;
+  try {
+    const tessdataPath = images.length ? await loadOcr?.() : undefined;
+    if (tessdataPath) {
+      const read = await readPages(data, {
+        ocrEnabled: true, ocrBackend: "tesseract", ocrLanguage: "spa+eng", tessdataPath, targetPages: images.join(","),
+      });
+      for (const page of read) pages.set(page.pageNum, pageBlocks(page, true));
+    }
+  } catch (error) {
+    // The text of the other pages is still useful.
+    if (images.length === pages.size) throw error;
+    ocrError = (error as Error).message;
+  }
+  return { blocks: [...pages.values()].flat(), emptyPages: emptyPages(), ...(ocrError && { ocrError }) };
 }
 
 /** The parts of Mammoth's document tree used here. It has no published types. */

@@ -36,6 +36,7 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 | `src/project.ts` | Configuration, folder boundaries and data location |
 | `src/parse.ts` | Reads each format into blocks with their location |
 | `src/chunk.ts` | Groups blocks into search chunks |
+| `src/data.ts` | Creates and checks the `.quodix` folder of each project |
 | `src/database.ts` | Opens the databases safely for several processes |
 | `src/store.ts` | SQLite schema and writes |
 | `src/sync.ts` | Finds changes and updates the index |
@@ -54,6 +55,8 @@ Commands, from `eval/`, the evaluation set with fictional documents:
 - Block text must stay verbatim, because quotes are verified against it. Keep `normalizePunctuation: false` in LiteParse.
 - In `src/server.ts`, standard output belongs to the protocol: log with `console.error`.
 - A search never downloads a model. Only the sync does, because agents stop waiting after about a minute.
+- `.quodix` may come from a cloned repository. Open its databases only through `openDataDir`, which discards what this computer did not create.
+- Text read with OCR must keep its `ocr` mark up to the citation.
 - Rebuilding the index must never delete the history. A problem with the history must never stop a search.
 - When an index table changes, increase `INDEX_VERSION` in `src/store.ts`.
 - Never run `quodix link` or a real agent against the user's own configuration while testing. Use temporary homes, confirm the isolation first, and stop if it fails.

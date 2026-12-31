@@ -47,11 +47,14 @@ quodix verify "treinta (30) días"   # comprueba una cita palabra por palabra, s
 - La estimación agrega entre uno y tres segundos por búsqueda. Usa `rerank: false` para desactivarla y no descargar su modelo de 590 MB.
 - `quodix verify` solo tolera espacios, saltos de línea, cortes de palabra y estilos de comillas. Si cambia un número, una palabra, un signo o una mayúscula, la cita no se encuentra.
 - Una cita verificada existe en el documento, pero puede engañar fuera de contexto: «se renovará» también está dentro de «no se renovará». Lee el fragmento que se muestra.
-- `quodix sync` muestra los archivos que no puede leer, como escaneos, archivos dañados o protegidos con contraseña.
+- Las páginas de PDF que son imágenes se leen con OCR en español e inglés, en tu PC. La primera vez descarga 6 MB más. El OCR puede confundir letras y números, por eso esos fragmentos dicen `read from an image` (leído de una imagen): compáralos con el original.
+- `quodix sync` muestra los archivos que no puede leer, como los dañados o protegidos con contraseña.
 - Si el índice se daña, `quodix sync --rebuild` lo crea de nuevo.
 - Para excluir archivos, crea `.quodixignore` en la carpeta del proyecto. Usa la sintaxis de `.gitignore`.
 - Las carpetas deben estar dentro del proyecto. Los enlaces simbólicos se omiten.
-- El índice contiene el texto de tus documentos, sin cifrar. Se guarda en tu carpeta de datos de usuario, fuera del proyecto.
+- Cada proyecto guarda su índice y su historial en su propia carpeta `.quodix`. Contienen el texto de tus documentos, sin cifrar. Git ignora esa carpeta, pero ten cuidado al copiar o compartir el proyecto, o si está en una carpeta sincronizada, como OneDrive.
+- Un índice creado en otra PC nunca se usa, porque podría tener texto falso. `quodix sync` lo crea de nuevo.
+- Los modelos están en tu carpeta de datos de usuario y los comparten todos los proyectos.
 
 Opciones de `quodix.config.json`:
 

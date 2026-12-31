@@ -94,13 +94,36 @@ export class History {
     }).immediate();
   }
 
+  /** Adds the searches of another history that this one does not have. */
+  importFrom(file: string): void {
+    const other = new Database(file);
+    try {
+      const queries = other.prepare("SELECT * FROM queries ORDER BY id").all() as Record<string, unknown>[];
+      const citations = other.prepare("SELECT * FROM citations WHERE query_id = ? ORDER BY position");
+      const exists = this.db.prepare("SELECT 1 FROM queries WHERE at = @at AND query = @query");
+      const addQuery = this.db.prepare(`INSERT INTO queries (at, client, query, filters, evidence, latency_ms)
+        VALUES (@at, @client, @query, @filters, @evidence, @latency_ms)`);
+      const addCitation = this.db.prepare(`INSERT INTO citations (query_id, position, citation_id, path, hit)
+        VALUES (@query_id, @position, @citation_id, @path, @hit)`);
+      this.db.transaction(() => {
+        for (const { id, ...query } of queries) {
+          if (exists.get(query)) continue;
+          const queryId = addQuery.run(query).lastInsertRowid;
+          for (const citation of citations.all(id) as object[]) addCitation.run({ ...citation, query_id: queryId });
+        }
+      }).immediate();
+    } finally {
+      other.close();
+    }
+  }
+
   /** Newest first. */
   list({ search, from, to, limit }: HistoryFilter): HistoryEntry[] {
     this.expire();
     const rows = this.db.prepare(`SELECT id, at, client, query, filters, evidence, latency_ms AS latencyMs FROM queries
       WHERE (@search IS NULL OR instr(fold(query), fold(@search)))
         AND (@from IS NULL OR at >= @from) AND (@to IS NULL OR at <= @to)
-      ORDER BY id DESC LIMIT @limit`).all({ search: search ?? null, from: from ?? null, to: to ?? null, limit });
+      ORDER BY at DESC, id DESC LIMIT @limit`).all({ search: search ?? null, from: from ?? null, to: to ?? null, limit });
     const citations = this.db.prepare("SELECT hit FROM citations WHERE query_id = ? ORDER BY position").pluck();
     return (rows as (Omit<HistoryEntry, "filters" | "citations"> & { id: number; filters: string })[]).map(({ id, filters, ...row }) => ({
       ...row,

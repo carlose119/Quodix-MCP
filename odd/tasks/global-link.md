@@ -9,7 +9,7 @@
 
 - [x] T1: servidor sin proyecto y `kb_setup` (S2).
 - [x] T2: `quodix link --global` y su diagnóstico en `doctor` (S1, S2).
-- [ ] T3: publicar la versión 0.2.0.
+- [x] T3: publicar la versión 0.2.0.
 
 ## Log
 

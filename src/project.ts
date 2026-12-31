@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const CONFIG_FILE = "quodix.config.json";
+/** In each project, with its index and its history. */
+export const DATA_FOLDER = ".quodix";
 
 export interface Project {
   root: string;
@@ -112,7 +114,7 @@ export function initProject(directory: string, dirs: string[]): string {
   return file;
 }
 
-/** Lives outside the repository so document text is never committed by accident. */
+/** What all the projects share, such as the models. */
 export function dataDir(): string {
   return join(userDataDir(), "quodix");
 }
@@ -121,9 +123,4 @@ function userDataDir(): string {
   if (process.platform === "win32") return process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
   if (process.platform === "darwin") return join(homedir(), "Library", "Application Support");
   return process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
-}
-
-export function projectDataDir(root: string): string {
-  const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
-  return join(dataDir(), "projects", id);
 }

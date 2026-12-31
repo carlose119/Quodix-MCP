@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Versión** | 1.3 |
+| **Versión** | 1.4 |
 | **Fecha** | 30 de diciembre de 2026 |
 | **Estado** | Fase 1 en curso |
 | **Licencia** | Apache-2.0 |
@@ -119,7 +119,8 @@ Prioridades: **P0** es MVP, **P1** es Fase 2 y **P2** es Fase 3.
 | RF-06 | P0 | Registrar archivos corruptos, protegidos o sin texto y continuar con el resto. |
 | RF-07 | P0 | Dividir por encabezados, cláusulas, párrafos y bloques de código, conservando la posición de origen. |
 | RF-08 | P1 | Vigilar las carpetas y sincronizar los cambios automáticamente. |
-| RF-09 | P2 | Soportar OCR, tablas complejas, XLSX, CSV, PPTX y HTML. |
+| RF-09 | P2 | Soportar tablas complejas, XLSX, CSV, PPTX y HTML. |
+| RF-48 | P1 | Leer con OCR local las páginas de PDF sin texto e indicar en cada cita que se leyó de una imagen. |
 
 ### 5.2 Búsqueda y evidencia
 
@@ -324,7 +325,10 @@ La revisión `2026-07-28` de MCP eliminó el handshake `initialize` y dejó obso
 - **Global:** `npm i -g quodix`; una instalación sirve para todos los proyectos.
 - **Local:** `npm i -D quodix`; fija la versión para el equipo.
 
-En ambos casos, el índice, el historial y el modelo se guardan en la carpeta de datos del usuario del sistema operativo, fuera del repositorio. Así se evita publicar por accidente el texto de documentos privados.
+El índice y el historial se guardan en la carpeta `.quodix` de cada proyecto. Los modelos se guardan en la carpeta de datos del usuario y se comparten.
+
+- `.quodix` incluye un `.gitignore` que excluye todo su contenido, para no publicar por accidente el texto de documentos privados.
+- Quodix solo usa los datos creados en la misma PC. Un repositorio clonado podría traer un índice con texto falso y hacer que se confirmen citas inventadas.
 
 `quodix link` registra la ruta del proyecto de forma explícita cuando el cliente no garantiza el directorio de trabajo.
 

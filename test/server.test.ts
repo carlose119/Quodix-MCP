@@ -175,6 +175,7 @@ test("an agent connected to all the projects can set up this one", async (t) => 
 
   const done = await call("kb_setup", { folders: ["docs"] });
   assert.deepEqual([done.root, done.sync], [project.root, "running"]);
+  assert.match(done.instructions, /check it with kb_verify_quote/);
   assert.deepEqual(JSON.parse(readFileSync(join(project.root, "quodix.config.json"), "utf8")),
     { project_name: "project", knowledge_dirs: ["./docs"] });
   while ((await call("kb_sync")).status === "running");

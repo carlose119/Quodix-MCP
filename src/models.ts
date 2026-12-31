@@ -51,7 +51,11 @@ function removeAbandoned(target: string): void {
   for (const name of readdirSync(folder)) {
     const path = join(folder, name);
     if (!name.startsWith(`${basename(target)}.`) || !name.endsWith(".part")) continue;
-    if (Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > ABANDONED_MS) rmSync(path, { force: true });
+    try {
+      if (Date.now() - statSync(path).mtimeMs > ABANDONED_MS) rmSync(path);
+    } catch {
+      // Another process may be using or deleting it. It does not affect this download.
+    }
   }
 }
 

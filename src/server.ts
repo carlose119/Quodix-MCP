@@ -235,6 +235,8 @@ export function serve(session: Session, version: string): void {
         folders,
         sync: background.status().status,
         guidance: `The documents are being indexed. The first time on this computer, it also downloads ${project.retrieval.rerank ? "two models (about 725 MB)" : "a model"}, so it may take several minutes. Until then, results are incomplete.`,
+        // The agent received other instructions when it connected.
+        instructions: INSTRUCTIONS,
       });
     });
 

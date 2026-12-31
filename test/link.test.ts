@@ -472,6 +472,15 @@ test("link --global connects an agent to all the projects, from any folder", (t)
   assert.match(links()[2]!.problem!, /no longer exists: .*gone\.js\. Run "quodix link pi --global" again\.$/);
 });
 
+test("inside gentle-shell, Pi is connected in its own folder", (t) => {
+  const { base, env, globalFiles, runIn } = createLinked(t);
+  // gentle-shell changes the folder of Pi and keeps the original one in the other variable.
+  env.GENTLE_SHELL_USER_PI_HOME = join(base, "own-pi");
+  assert.equal(runIn(base, "link", "pi", "--global", "--yes").status, 0);
+  assert.ok(existsSync(join(base, "own-pi", "mcp.json")));
+  assert.equal(existsSync(globalFiles.pi), false);
+});
+
 test("Claude Desktop cannot be connected to all the projects", (t) => {
   const { base, desktopFile, runIn } = createLinked(t);
   const { status, stderr } = runIn(base, "link", "claude-desktop", "--global", "--yes");

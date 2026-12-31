@@ -47,7 +47,7 @@ quodix verify "thirty (30) days"   # checks a quote word for word, without AI
 - The estimate adds one to three seconds per search. Set `rerank` to `false` to turn it off and skip its 590 MB model.
 - `quodix verify` tolerates only spaces, line breaks, word breaks and quotation mark styles. A different number, word, sign or capital letter is reported as not found.
 - A verified quote exists in the document, but it can still be misleading out of context: "shall be renewed" is also part of "under no circumstances shall be renewed". Read the passage shown.
-- PDF pages that are images are read with OCR in Spanish and English, on your computer. The first time it downloads 6 MB more. OCR can confuse letters and numbers, so those passages say `read from an image`: compare them with the original.
+- PDF pages that are images are read with OCR in Spanish and English, on your computer. The first time it downloads 6 MB more. OCR can confuse letters and numbers, so those passages say `read from an image`: compare them with the original. On pages with columns or tables, some words may be out of order.
 - `quodix sync` lists the files it cannot read, such as damaged or password-protected files.
 - If the index is damaged, `quodix sync --rebuild` creates it again.
 - To exclude files, create `.quodixignore` in the project folder. It uses the `.gitignore` syntax.

@@ -77,7 +77,7 @@ async function readPages(data: Buffer, config: Partial<LiteParseConfig>) {
   }
 }
 
-function pageBlocks(page: ParsedPage, ocr: boolean): Block[] {
+function pageBlocks(page: Pick<ParsedPage, "pageNum" | "blocks">, ocr: boolean): Block[] {
   return (page.blocks ?? []).flatMap((block): Block[] => {
     const rows = [...(block.header ? [block.header] : []), ...(block.rows ?? [])];
     const text = rows.length
@@ -96,6 +96,51 @@ function pageBlocks(page: ParsedPage, ocr: boolean): Block[] {
   });
 }
 
+/** Two blocks of text side by side, or a table. */
+function hasColumns(page: Pick<ParsedPage, "width" | "blocks">): boolean {
+  const wide = (page.blocks ?? []).flatMap(({ bbox }) => (bbox && bbox.width > page.width / 5 ? [bbox] : []));
+  return (page.blocks ?? []).some((block) => block.header || block.rows) || wide.some((a) => wide.some((b) =>
+    a.x + a.width <= b.x && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0));
+}
+
+/**
+ * LiteParse sorts the words of an image by their top, so short words such as "no" or "un" end up in
+ * another line. The original order is right, except that it mixes the columns.
+ */
+export function scannedBlocks(page: Pick<ParsedPage, "pageNum" | "width" | "textItems" | "blocks">): Block[] {
+  if (hasColumns(page)) return pageBlocks(page, true);
+  const lines: { text: string; x: number; y: number; right: number; bottom: number }[] = [];
+  for (const { text, x, y, width, height } of page.textItems) {
+    if (!text.trim()) continue;
+    const line = lines.at(-1);
+    const right = x + width;
+    const bottom = y + height;
+    if (line && x >= line.x && y < line.bottom && bottom > line.y) {
+      line.text += ` ${text.trim()}`;
+      line.y = Math.min(line.y, y);
+      line.right = Math.max(line.right, right);
+      line.bottom = Math.max(line.bottom, bottom);
+    } else lines.push({ text: text.trim(), x, y, right, bottom });
+  }
+  const margin = Math.min(...lines.map((line) => line.x));
+  const blocks: Block[] = [];
+  lines.forEach((line, index) => {
+    const previous = lines[index - 1];
+    const height = line.bottom - line.y;
+    // A paragraph starts with an indent or after a gap.
+    if (previous && line.x - margin < height && line.y >= previous.y && line.y - previous.bottom < height) {
+      const block = blocks.at(-1)!;
+      const [x, y, width] = block.bbox!;
+      const left = Math.min(x, line.x);
+      block.text += `\n${line.text}`;
+      block.bbox = [left, y, Math.max(x + width, line.right) - left, line.bottom - y];
+    } else {
+      blocks.push({ kind: "text", text: line.text, page: page.pageNum, ocr: true, bbox: [line.x, line.y, line.right - line.x, height] });
+    }
+  });
+  return blocks;
+}
+
 async function parsePdf(data: Buffer, loadOcr?: LoadOcr): Promise<ParsedDocument> {
   // LiteParse would try to convert other formats, and an empty file is a common failed download.
   if (!data.subarray(0, 1024).includes("%PDF-")) throw new UnreadableError("corrupt");
@@ -111,7 +156,7 @@ async function parsePdf(data: Buffer, loadOcr?: LoadOcr): Promise<ParsedDocument
       const read = await readPages(data, {
         ocrEnabled: true, ocrBackend: "tesseract", ocrLanguage: "spa+eng", tessdataPath, targetPages: images.join(","),
       });
-      for (const page of read) pages.set(page.pageNum, pageBlocks(page, true));
+      for (const page of read) pages.set(page.pageNum, scannedBlocks(page));
     }
   } catch (error) {
     // The text of the other pages is still useful.

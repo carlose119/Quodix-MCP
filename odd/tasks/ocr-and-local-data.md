@@ -9,7 +9,7 @@
 
 - [x] T1: OCR, `eval` y `doctor` (S1).
 - [x] T2: datos en `.quodix` y traslado del historial anterior (S2).
-- [ ] T3: publicar la versión 0.3.0.
+- [x] T3: publicar la versión 0.3.0.
 
 ## Log
 
@@ -23,3 +23,10 @@
   - Si un repositorio ya tiene `.quodix/index.db` en Git, el `.gitignore` no evita que se suba el nuevo.
   - Un libro escaneado retrasa la indexación de los archivos siguientes.
   - Una búsqueda purgada puede volver si la carpeta de la versión 0.2 no se pudo borrar.
+- L7: 0.3.1, a partir de documentos reales del usuario:
+  - LiteParse desordena las palabras cortas de un escaneo. En páginas de una columna se usa el orden original del OCR. Con columnas o tablas puede quedar desorden.
+  - Los correos y teléfonos se etiquetan al indexar, porque el modelo no los reconoce solos (L3).
+  - Los escaneos se leen después del texto de todos los documentos.
+  - `quodix eval` con las 11 preguntas del usuario: 7 de 8 encontradas y 5 de 8 calificadas como débiles por error. La calificación no es confiable con preguntas cortas y personales.
+- L8: `eval` superó una vez el límite de dos minutos con toda la salida ya escrita. La PC tenía otras tareas pesadas. No se repitió en 340 comandos ni en 6 corridas de sus pruebas. Causa sin confirmar, como en L15 de `mvp.md`.
+- L9: pendientes: avisar que los archivos `.doc` y otros formatos se ignoran, y ocultar el mensaje «Detected N diacritics» de Tesseract.

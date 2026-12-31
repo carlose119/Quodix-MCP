@@ -3,13 +3,13 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
-import type { Chunk } from "./chunk.ts";
+import { contactLabels, type Chunk } from "./chunk.ts";
 import { prepareDatabase } from "./database.ts";
 import type { Block, UnreadableReason } from "./parse.ts";
 import { UserError } from "./project.ts";
 
 /** Increase it whenever a table of the index changes. */
-const INDEX_VERSION = 3;
+const INDEX_VERSION = 4;
 
 const DROP_INDEX = `
   DROP TABLE IF EXISTS blocks;
@@ -227,7 +227,7 @@ export class Store {
       for (const chunk of content.chunks) {
         const chunkId = addChunk.run(id, JSON.stringify(chunk.section), chunk.firstBlock, chunk.lastBlock, chunk.text,
           citationId(path, sha256, chunk)).lastInsertRowid;
-        addText.run(chunkId, `${path} ${chunk.section.join(" ")}`, chunk.text);
+        addText.run(chunkId, [path, ...chunk.section, ...contactLabels(`${chunk.section.join("\n")}\n${chunk.text}`)].join(" "), chunk.text);
       }
     }).immediate();
   }

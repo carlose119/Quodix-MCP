@@ -28,6 +28,16 @@ test("pages that have text are never read as images", async () => {
   assert.ok(blocks.length && blocks.every((block) => !block.ocr));
 });
 
+test("a failure while reading an image keeps the text of the other pages", async () => {
+  const path = "legal/nebula/contrato-marco-servicios.pdf";
+  const native = await parseDocument(path, readFileSync(join(corpus, path)));
+  const stream = "BT /F1 12 Tf 72 700 Td (Texto legible.) Tj ET";
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n6 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`;
+  const { blocks, emptyPages, ocrError } = await parseDocument("a.pdf", Buffer.from(pdf), async () => { throw new Error("broken"); });
+  assert.deepEqual([blocks.map((block) => block.text), emptyPages, ocrError], [["Texto legible."], [2], "broken"]);
+  assert.equal(native.ocrError, undefined);
+});
+
 test("images are read by the next sync when the languages could not be downloaded", (t) => {
   const { root, dataDir, write, run } = createProject(t);
   write("quodix.config.json", CONFIG);
@@ -39,6 +49,8 @@ test("images are read by the next sync when the languages could not be downloade
   for (const name of ["multilingual-e5-small"]) cpSync(join(modelCache, name), join(models, name), { recursive: true });
   writeFileSync(join(models, OCR.name), "");
   const failed = run("sync");
+  // An unchanged document is not processed again while the languages are missing.
+  assert.equal(run("sync").stdout, "0 added, 0 updated, 0 removed, 1 unchanged\n");
   assert.match(failed.stderr, /The pages that are images were not read\. .*\nRun "quodix sync" again to read them\.\n/);
   assert.match(run("doctor").stdout, /^warning Images: 1 files have pages that were not read yet\. Run "quodix sync"\.$/m);
   rmSync(join(models, OCR.name));

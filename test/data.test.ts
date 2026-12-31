@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { History } from "../src/history.ts";
@@ -38,7 +38,13 @@ test("an index that comes with a cloned repository is never used", (t) => {
   assert.equal(forged.status, 1);
   assert.match(forged.stderr, /was not created on this computer, so it is not used/);
   // The history cannot be created again, so it is set aside instead of deleted.
-  assert.ok(existsSync(join(victim.root, ".quodix", "unknown-history.db")));
+  const setAside = () => readdirSync(join(victim.root, ".quodix")).filter((name) => /^unknown-.*history\.db$/.test(name));
+  assert.equal(setAside().length, 1);
+  // The same folder used from two computers must not lose the first history.
+  new History(join(victim.root, ".quodix"), 90).close();
+  writeFileSync(join(victim.root, ".quodix", "owner"), "another computer");
+  victim.run("history");
+  assert.equal(setAside().length, 2);
   victim.run("sync");
   assert.equal(victim.run("verify", "El preaviso es de 90 días.").status, 1);
   assert.equal(victim.run("verify", "El preaviso es de 30 días.").status, 0);
@@ -67,6 +73,29 @@ test("the history of version 0.2 is moved, and its folder deleted", (t) => {
   // It does not come back after a purge.
   run("history", "purge", "--all");
   assert.equal(run("history").stdout, "No searches found.\n");
+});
+
+test("a history that could not be moved is kept and moved later, without losing the new searches", (t) => {
+  const { root, dataDir, write, run } = createProject(t, { "docs/a.md": "a" });
+  write("quodix.config.json", CONFIG);
+  const old = join(dataDir, "projects", createHash("sha256").update(root).digest("hex").slice(0, 16));
+  const history = new History(old, 90);
+  history.add(entry("consulta anterior"));
+  history.close();
+  const good = readFileSync(join(old, "history.db"));
+  writeFileSync(join(old, "history.db"), "damaged".repeat(1000));
+  assert.match(run("history").stderr, /The old data of this project is still in /);
+  run("history");
+  assert.ok(existsSync(join(old, "history.db")));
+
+  const current = new History(join(root, ".quodix"), 90);
+  current.add(entry("consulta nueva"));
+  current.close();
+  writeFileSync(join(old, "history.db"), good);
+  const { stdout } = run("history");
+  assert.ok(stdout.indexOf("consulta nueva") >= 0 && stdout.indexOf("consulta nueva") < stdout.indexOf("consulta anterior"));
+  assert.equal(existsSync(old), false);
+  assert.equal(run("history").stdout, stdout);
 });
 
 test("a project keeps its data when its folder is moved", (t) => {

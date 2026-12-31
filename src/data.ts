@@ -1,8 +1,11 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import Database from "better-sqlite3";
+import { History } from "./history.ts";
 import { DATA_FOLDER, dataDir, UserError } from "./project.ts";
+
+/** The retention of the project is applied when its history is used. */
+const KEEP_ALL_DAYS = 36_500;
 
 /** Where the index and the history of a project are. It may not exist yet. */
 export const projectDataDir = (root: string): string => join(root, DATA_FOLDER);
@@ -74,11 +77,13 @@ export function openDataDir(root: string): string {
   // Read before the owner: another process writes the owner first and the databases later.
   const databases = readdirSync(folder).filter((name) => /^(index|history)\.db/.test(name));
   if (!isOwnData(root)) {
+    // A new name each time: the same folder may be used from two computers.
+    const prefix = `unknown-${Date.now()}-${randomBytes(4).toString("hex")}`;
     for (const name of databases) {
       const path = join(folder, name);
       // The index can be created again. The history cannot, so the user decides what to do with it.
       if (name.startsWith("index")) rmSync(path, { force: true });
-      else renameSync(path, join(folder, `unknown-${name}`));
+      else renameSync(path, join(folder, `${prefix}-${name}`));
     }
     if (databases.length) console.error(`The data in ${folder} was not created on this computer, so it is not used.`);
     writeOwner(root, folder);
@@ -95,19 +100,17 @@ function moveOldData(root: string, folder: string): void {
   const old = oldDataDir(root);
   if (!existsSync(old)) return;
   const source = join(old, "history.db");
-  const target = join(folder, "history.db");
   try {
-    if (existsSync(source) && !existsSync(target)) {
-      const temporary = temporaryName(target);
-      const db = new Database(source);
+    if (existsSync(source)) {
+      // Merged and not replaced: there may be new searches if an earlier attempt failed.
+      const history = new History(folder, KEEP_ALL_DAYS);
       try {
-        // Also includes what is still in the other files of the database.
-        db.prepare("VACUUM INTO ?").run(temporary);
+        history.importFrom(source);
       } finally {
-        db.close();
+        history.close();
       }
-      place(temporary, target);
     }
+    // Only reached when nothing is left to copy.
     rmSync(old, { recursive: true, force: true });
   } catch (error) {
     console.error(`The old data of this project is still in ${old}. Close the agents and try again. ${(error as Error).message}`);

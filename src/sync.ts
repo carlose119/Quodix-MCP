@@ -59,9 +59,10 @@ function findFiles(project: Project): { files: string[]; links: string[]; failed
   };
 }
 
-async function readContent(path: string, data: Buffer, loadOcr: LoadOcr): Promise<DocumentContent> {
+async function readContent(path: string, data: Buffer, loadOcr: LoadOcr, onOcrError: (message: string) => void): Promise<DocumentContent> {
   try {
-    const { blocks, emptyPages } = await parseDocument(path, data, loadOcr);
+    const { blocks, emptyPages, ocrError } = await parseDocument(path, data, loadOcr);
+    if (ocrError) onOcrError(ocrError);
     return { blocks, emptyPages, chunks: chunkBlocks(blocks) };
   } catch (error) {
     if (error instanceof UnreadableError) return { unreadable: error.reason };
@@ -78,8 +79,10 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
 
   // Downloaded once, and only when a document needs it.
   let ocr: Promise<string | undefined> | undefined;
+  let languagesMissing = false;
   const loadOcr = () => (ocr ??= download(OCR).then(() => join(modelsDir(), OCR.name), (error: Error) => {
     report.ocrError = error.message;
+    languagesMissing = true;
     return undefined;
   }));
 
@@ -90,17 +93,17 @@ export async function sync(project: Project, store: Store, options: { rebuild?: 
     try {
       const data = await readFile(join(project.root, path));
       sha256 = createHash("sha256").update(data).digest("hex");
-      if (previous?.sha256 === sha256 && !previous.ocrPending && !options.rebuild) {
+      if (previous?.sha256 === sha256 && !options.rebuild && !(previous.ocrPending && await loadOcr())) {
         report.unchanged++;
         continue;
       }
-      content = await readContent(path, data, loadOcr);
+      content = await readContent(path, data, loadOcr, (error) => (report.ocrError ??= `${path}: ${error}`));
     } catch (error) {
       report.failed.push({ path, error: (error as Error).message });
       continue;
     }
     const hasImages = "unreadable" in content ? content.unreadable === "no_text" && /\.pdf$/i.test(path) : content.emptyPages.length > 0;
-    store.replaceDocument(path, sha256, content, hasImages && report.ocrError !== undefined);
+    store.replaceDocument(path, sha256, content, hasImages && languagesMissing);
     (previous ? report.updated : report.added).push(path);
   }
 

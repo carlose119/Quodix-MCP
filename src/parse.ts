@@ -43,6 +43,8 @@ export interface ParsedDocument {
   blocks: Block[];
   /** PDF pages where no text was found, not even in their images. */
   emptyPages: number[];
+  /** Why the pages that are images could not be read. */
+  ocrError?: string;
 }
 
 /** Returns the folder with the languages of Tesseract, or nothing when they are not available. */
@@ -102,14 +104,21 @@ async function parsePdf(data: Buffer, loadOcr?: LoadOcr): Promise<ParsedDocument
 
   // Only the pages without text, because reading an image is slower and can confuse letters or numbers.
   const images = emptyPages();
-  const tessdataPath = images.length ? await loadOcr?.() : undefined;
-  if (tessdataPath) {
-    const read = await readPages(data, {
-      ocrEnabled: true, ocrBackend: "tesseract", ocrLanguage: "spa+eng", tessdataPath, targetPages: images.join(","),
-    });
-    for (const page of read) pages.set(page.pageNum, pageBlocks(page, true));
+  let ocrError: string | undefined;
+  try {
+    const tessdataPath = images.length ? await loadOcr?.() : undefined;
+    if (tessdataPath) {
+      const read = await readPages(data, {
+        ocrEnabled: true, ocrBackend: "tesseract", ocrLanguage: "spa+eng", tessdataPath, targetPages: images.join(","),
+      });
+      for (const page of read) pages.set(page.pageNum, pageBlocks(page, true));
+    }
+  } catch (error) {
+    // The text of the other pages is still useful.
+    if (images.length === pages.size) throw error;
+    ocrError = (error as Error).message;
   }
-  return { blocks: [...pages.values()].flat(), emptyPages: emptyPages() };
+  return { blocks: [...pages.values()].flat(), emptyPages: emptyPages(), ...(ocrError && { ocrError }) };
 }
 
 /** The parts of Mammoth's document tree used here. It has no published types. */

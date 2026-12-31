@@ -30,3 +30,5 @@
   - `quodix eval` con las 11 preguntas del usuario: 7 de 8 encontradas y 5 de 8 calificadas como débiles por error. La calificación no es confiable con preguntas cortas y personales.
 - L8: `eval` superó una vez el límite de dos minutos con toda la salida ya escrita. La PC tenía otras tareas pesadas. No se repitió en 340 comandos ni en 6 corridas de sus pruebas. Causa sin confirmar, como en L15 de `mvp.md`.
 - L9: pendientes: avisar que los archivos `.doc` y otros formatos se ignoran, y ocultar el mensaje «Detected N diacritics» de Tesseract.
+- L10: 0.3.2. `sync` y `doctor` avisan sobre documentos en formatos no compatibles (L9). LiteParse veía tablas o columnas inexistentes en 45 de las 239 páginas de un libro escaneado: ahora las columnas se detectan con las posiciones de las palabras.
+- L11: con 40 preguntas sobre documentos reales, `eval` encuentra 26 de 30 y detecta las 10 sin respuesta. De las 9 falsas alarmas, 7 son preguntas en primera persona sobre un currículum. En manuales y libro son 2 de 21, dentro de la meta. No se cambiaron los umbrales.

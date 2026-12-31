@@ -80,6 +80,18 @@ test("symbolic links inside a folder are skipped and reported", (t) => {
   assert.deepEqual(run("sync"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n", "Skipped symbolic link: docs/linked\n"));
 });
 
+test("documents in other formats are reported by sync and doctor", (t) => {
+  const { write, run } = createProject(t, { "docs/a.md": "a", "docs/viejo.doc": "x", "docs/~$viejo.doc": "x", "docs/foto.png": "x", "docs/app.js": "x" });
+  run("init", "--dir", "docs");
+  const line = "Not indexed: docs/viejo.doc. This format is not supported: save it as PDF or DOCX.";
+  assert.deepEqual(run("sync"), ok("1 added, 0 updated, 0 removed, 0 unchanged\n", `${line}\n`));
+  assert.ok(run("doctor").stdout.includes(`warning ${line}\n`));
+  for (let i = 0; i < 11; i++) write(`docs/${i}.xlsx`, "x");
+  const { stderr } = run("sync");
+  assert.equal(stderr.trim().split("\n").length, 11);
+  assert.match(stderr, /Not indexed: 2 more files in formats that are not supported\.\n$/);
+});
+
 test("a missing folder stops the sync and keeps the index", (t) => {
   const { root, write, run } = createProject(t, { "docs/a.md": "a" });
   run("init", "--dir", "docs");

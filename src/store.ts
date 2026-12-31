@@ -9,7 +9,7 @@ import type { Block, UnreadableReason } from "./parse.ts";
 import { UserError } from "./project.ts";
 
 /** Increase it whenever a table of the index changes. */
-const INDEX_VERSION = 4;
+const INDEX_VERSION = 5;
 
 const DROP_INDEX = `
   DROP TABLE IF EXISTS blocks;

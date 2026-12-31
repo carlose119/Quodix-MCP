@@ -15,7 +15,7 @@ import { serve } from "./server.ts";
 import { Session } from "./session.ts";
 import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
-import { pageRanges, print, warn } from "./terminal.ts";
+import { describeUnsupported, pageRanges, print, warn } from "./terminal.ts";
 import { verifyQuote } from "./verify.ts";
 
 const HELP = `Usage: quodix <command>
@@ -70,6 +70,7 @@ async function runSync(args: string[]): Promise<void> {
     for (const { path, reason } of report.unreadable) warn(`Unreadable: ${path} (${REASONS[reason]})`);
     for (const { path, pages } of report.partial) warn(`Pages without text: ${path} (${pageRanges(pages)}); they may be blank or have images without text`);
     if (report.ocrError) warn(`The pages that are images were not read. ${report.ocrError}\nRun "quodix sync" again to read them.`);
+    describeUnsupported(report.unsupported).forEach(warn);
     for (const path of report.skippedLinks) warn(`Skipped symbolic link: ${path}`);
     for (const { path, error } of report.failed) warn(`Failed: ${path} (${error})`);
     if (report.failed.length) process.exitCode = 1;

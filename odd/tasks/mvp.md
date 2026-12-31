@@ -20,7 +20,7 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - [x] T4: verificación de citas con `verify` (S3).
 - [x] T5: servidor MCP con `serve`, sincronización al arrancar e historial (S1, S4).
 - [x] T6: `link`, `doctor` y `eval` (S5).
-- [ ] T7: pruebas con los agentes de nivel 1, medición final y publicación en npm (S5).
+- [x] T7: pruebas con los agentes de nivel 1, medición final y publicación en npm (S5).
 
 ## Log
 
@@ -50,3 +50,4 @@ Requisitos P0 de `PRD.md` (v1.2). Cada tarea es un PR hacia `main`.
 - L18: medición final en `docs/mvp-results.md`: se cumplen las metas, salvo la actualización de un PDF de 50 páginas con el equipo ocupado. Se corrigió una consulta que llevaba la búsqueda a 6 s con 500 documentos.
 - L19: versión 0.1.0 preparada. El paquete se instaló desde cero en Windows, descargó el modelo, indexó y buscó. Las Mac con Intel y Windows en ARM quedan sin soporte. Falta que el usuario publique en npm.
 - L20: GitHub Actions detectó que un servidor podía cerrarse si dos agentes abrían un proyecto nuevo a la vez. Se reprodujo (11 de 180 aperturas) y se corrigió (0 de 540).
+- L21: Quodix 0.1.0 se publicó en npm el 31 de diciembre de 2026 (UTC), con el mismo código que `v0.1.0`. Se instaló desde npm en una carpeta limpia de Windows y funcionó. Quedan pendientes: probar Claude Desktop, el DOCX con tamaño falso (PR #14), autorizar carpetas externas (L3), el cuelgue sin explicar (L15) y la marca «Quodix».

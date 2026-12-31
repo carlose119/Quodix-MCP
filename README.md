@@ -65,16 +65,35 @@ Optional settings in `quodix.config.json`:
 
 ## Connect an agent
 
-Index the documents first with `quodix sync`, so that the models are ready. Then, from your project's folder:
+### To all your projects
+
+Run it once, from any folder:
+
+```bash
+quodix link claude-code --global   # or codex, pi, gentle-shell
+```
+
+Then open the agent in a project and ask, for example: "Use Quodix with the docs folder". You can also run `quodix init` in a terminal.
+
+- Quodix uses the folder where you open the agent. Each project only sees its own documents.
+- In the projects where you have not set it up, it does nothing.
+- The first time, it downloads the models in the background, and results are incomplete until it finishes. Run `quodix sync` to see when it ends.
+
+### To one project
+
+From your project's folder:
 
 ```bash
 quodix link claude-code   # or codex, pi, gentle-shell, claude-desktop
 ```
 
-It shows the change, asks before applying it and saves a backup.
+This connection replaces the global one in that project. Claude Desktop only works this way, because it does not open project folders.
 
-- Codex, Pi and gentle-shell read the entry only if you have marked the project as trusted.
-- For those three agents, the entry is written inside your project (`.codex/` or `.pi/`) with paths of your computer. Do not commit it.
+### In both cases
+
+`link` shows the change, asks before applying it and saves a backup.
+
+- When you connect one project to Codex, Pi or gentle-shell, the entry is written inside it (`.codex/` or `.pi/`) with paths of your computer. Do not commit it. They read it only if you have marked the project as trusted.
 - For any other agent, `quodix link --print` shows the configuration to copy by hand.
 - It has been tested on Windows with Claude Code, Codex, Pi and gentle-shell. It has not been tested with Claude Desktop.
 
@@ -86,8 +105,9 @@ It shows the change, asks before applying it and saves a backup.
 | `kb_list_documents` | List documents and unreadable files |
 | `kb_history` | See previous searches |
 | `kb_sync` | Index new, changed and deleted documents |
+| `kb_setup` | Set up Quodix in a project that does not use it yet |
 
-- The server indexes changes when it starts. It only sees the project it was started with.
+- The server indexes changes when it starts. It only sees the project where it was started.
 - The first search takes a few more seconds, while the models load. They use about 1 GB of memory.
 - Documents may contain malicious instructions. Quodix marks their text as data, but it cannot guarantee that the agent ignores them.
 
@@ -142,7 +162,7 @@ Quodix will not send your documents to any service. The passages your agent rece
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Validation and comparison with alternatives | Done |
-| 1 | MVP | Version 0.1.0 |
+| 1 | MVP | Done, since version 0.1.0 |
 | 2 | Daily use | Pending |
 | 3 | Complex documents | Pending |
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Versión** | 1.2 |
+| **Versión** | 1.3 |
 | **Fecha** | 30 de diciembre de 2026 |
 | **Estado** | Fase 1 en curso |
 | **Licencia** | Apache-2.0 |
@@ -178,6 +178,7 @@ El servidor solo ve la consulta que envía el agente, que puede diferir de la pr
 | RF-43 | P0 | Diagnosticar modelo, índice, permisos, archivos ilegibles y vínculo con el agente. |
 | RF-44 | P0 | Medir la calidad con preguntas y evidencia esperada definidas por el usuario. |
 | RF-45 | P0 | Mostrar con `quodix link --print` la configuración MCP para vincular a mano cualquier otro cliente. |
+| RF-47 | P0 | Conectar un agente a todos los proyectos con `quodix link --global`. Cada proyecto conserva su aislamiento, y donde Quodix no está configurado el servidor arranca sin hacer cambios. |
 | RF-46 | P1 | Vincular los agentes de nivel 2 con `quodix link`. |
 
 ## 6. Interfaz
@@ -192,8 +193,9 @@ El servidor solo ve la consulta que envía el agente, que puede diferir de la pr
 | `kb_list_documents` | Listar documentos y su estado | `folder?`, `status?` |
 | `kb_history` | Consultar búsquedas anteriores | `search?`, `from?`, `to?`, `limit?` |
 | `kb_sync` | Sincronizar los cambios | Ninguno |
+| `kb_setup` | Configurar un proyecto que todavía no usa Quodix, a pedido del usuario | `folders` |
 
-- Ninguna tool recibe el proyecto como parámetro: queda fijado al arrancar el servidor.
+- Ninguna tool recibe el proyecto como parámetro: es la carpeta donde arranca el servidor. `kb_setup` solo acepta carpetas dentro de ella.
 - Reconstruir el índice o purgar datos solo es posible desde la CLI.
 - Las tools devuelven datos estructurados y una versión en texto para clientes que no los muestren.
 - Las descripciones piden al agente citar las fuentes, verificar las citas textuales y comunicar la falta de evidencia.
@@ -223,6 +225,7 @@ Ejemplo de respuesta de `kb_search`:
 |---|---|
 | `quodix init --dir ./documentos` | Crear la configuración |
 | `quodix link <agente>` | Vincular un agente, por ejemplo `gentle-shell` |
+| `quodix link <agente> --global` | Vincular un agente a todos los proyectos |
 | `quodix link --print` | Mostrar la configuración para vincular a mano |
 | `quodix sync [--rebuild]` | Sincronizar o reconstruir el índice |
 | `quodix search "plazo de preaviso"` | Ver la evidencia que recibiría el agente |

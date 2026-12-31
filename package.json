@@ -1,6 +1,6 @@
 {
   "name": "quodix",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local MCP server that gives AI agents verifiable evidence from your own documents",
   "keywords": ["mcp", "mcp-server", "rag", "ai-agents", "citations", "document-search", "local-first"],
   "license": "Apache-2.0",

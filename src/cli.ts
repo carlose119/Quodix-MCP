@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { runDoctor } from "./doctor.ts";
@@ -11,6 +11,7 @@ import { FILE_TYPES } from "./parse.ts";
 import { initProject, loadProject, projectDataDir, projectFile, projectFolder, UserError } from "./project.ts";
 import { search } from "./search.ts";
 import { serve } from "./server.ts";
+import { Session } from "./session.ts";
 import { Store, type Location } from "./store.ts";
 import { sync } from "./sync.ts";
 import { print, warn } from "./terminal.ts";
@@ -32,12 +33,13 @@ Commands:
   history purge         Delete the ones --before <YYYY-MM-DD>, or --all
   link <agent>          Connect an agent to this project: claude-code, codex, pi, gentle-shell or
                         claude-desktop. It shows the change and asks before applying it
+    --global            Connect it to all your projects. Each one only sees its own documents
     --yes               Apply the change without asking
   link --print          Show the configuration to connect any other agent by hand
   doctor                Look for problems in the project, its index, the models and the agents
   eval <questions.yaml> Measure the search with your own questions
   serve                 Start the MCP server, which agents run by themselves
-    --project <folder>  Project folder, if it is not the current one
+    --project <folder>  Project folder. By default, the folder where the agent is open
 
 Run the other commands from the project folder.
 `;
@@ -220,7 +222,9 @@ function runServe(args: string[]): void {
   // Standard output belongs to the protocol. A stray message from a library would break it.
   console.log = console.info = console.error;
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
-  serve(loadProject(resolve(values.project ?? ".")), version);
+  // Without --project, the agent may have started it in a folder that does not use Quodix.
+  if (values.project !== undefined) loadProject(resolve(values.project));
+  serve(new Session(realpathSync.native(resolve(values.project ?? "."))), version);
 }
 
 async function main([command, ...args]: string[]): Promise<void> {

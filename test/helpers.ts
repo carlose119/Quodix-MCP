@@ -67,6 +67,8 @@ export function createProject(t: TestContext, files: Record<string, string | Buf
   // Includes the variables that lead to the configuration of the agents, so tests never touch the real one.
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_DATA_HOME: home, CLAUDE_CONFIG_DIR: home,
+    CODEX_HOME: join(home, "codex"), PI_CODING_AGENT_DIR: join(home, "pi"), GENTLE_SHELL_USER_PI_HOME: "",
+    GENTLE_SHELL_HOME: join(home, "gentle-shell"),
   } as Record<string, string>;
   const run = (...args: string[]) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, [...cliArgs, ...args], { cwd: root, encoding: "utf8", env, timeout: COMMAND_TIMEOUT });

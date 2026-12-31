@@ -93,7 +93,7 @@ Los resultados de recuperación y abstención se informan por separado para el p
 - PDF con texto nativo, DOCX, Markdown y TXT.
 - Búsqueda híbrida, citas, verificación, historial y aislamiento por proyecto.
 - CLI y servidor MCP por `stdio`.
-- Windows, macOS y Linux.
+- Windows x64, macOS con Apple silicon y Linux con glibc. Las Mac con Intel y Windows en ARM quedan afuera, porque no hay binarios de sus dependencias.
 
 ### Fuera del MVP
 
@@ -410,3 +410,4 @@ Una parte de las preguntas se reserva para la medición final y no se usa para a
 | Reranker en el MVP, con opción de desactivarlo | Tomada en la Fase 0 |
 | Agentes compatibles, por niveles (sección 6.4) | Tomada; se revisa con los resultados de las pruebas |
 | Disponibilidad de la marca «Quodix» | Pendiente; el nombre no figuraba en npm ni PyPI el 30 de diciembre de 2026 |
+| Sin soporte para Mac con Intel ni Windows en ARM en la primera versión | Tomada; se revisa si se publican los binarios |

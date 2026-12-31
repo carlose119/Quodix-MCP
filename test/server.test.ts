@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { createProject } from "./helpers.ts";
+import { corpus, createProject } from "./helpers.ts";
 
 const CONTRACT = "# Contrato\n\n## 1. Objeto\n\nServicios de soporte.\n\n## 2. Rescisión\n\nEl preaviso es de treinta (30) días corridos.\n\n## 3. Pago\n\nA cuarenta días.";
 const config = (extra: object = {}) => JSON.stringify({ project_name: "p", knowledge_dirs: ["docs"], ...extra });
@@ -116,6 +116,21 @@ test("a sync requested during another one includes the files added in between", 
   project.write("docs/nuevo.md", "Texto nuevo.");
   while ((await call("kb_sync")).status === "running");
   assert.equal((await call("kb_verify_quote", { quote: "Texto nuevo." })).status, "exact");
+});
+
+test("open accepts the id of a citation", async (t) => {
+  const project = createProject(t, { "docs/a.md": "Otro texto." });
+  project.write("quodix.config.json", config({ retrieval: { rerank: false } }));
+  cpSync(join(corpus, "legal/nebula/contrato-marco-servicios.pdf"), join(project.root, "docs", "contrato.pdf"));
+  assert.equal(project.run("sync").status, 0);
+  const { call } = await connect(project, true);
+  const { results } = await call("kb_search", { query: "preaviso escrito para rescindir", type: "pdf" });
+  const id = results[0].citation_id;
+  const view = join(project.root, ".quodix", "view.html");
+  assert.deepEqual(project.run("open", "--print", id, "--file", "docs/contrato.pdf"), { status: 0, stdout: `${view}\n`, stderr: "" });
+  assert.match(readFileSync(view, "utf8"), /<title>docs\/contrato\.pdf, page \d+<\/title>[^]*class="mark"/);
+  assert.deepEqual(project.run("open", "--print", id, "--file", "docs/a.md"),
+    { status: 1, stdout: "", stderr: `The citation ${id} is from docs/contrato.pdf, not from docs/a.md.\n` });
 });
 
 test("the history can be read, purged and turned off", async (t) => {

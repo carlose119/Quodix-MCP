@@ -32,6 +32,10 @@ test("open --print creates a page with the passage highlighted", (t) => {
   assert.doesNotMatch(page, /read from an image/);
   assert.match(show("abonó USD 18.350"), /recibo\.pdf, page 1[^]*This page was read from an image[^]*class="mark"/);
 
+  // A quote in several files opens one that has not changed.
+  write("docs/0.md", "El preaviso es de treinta días.");
+  run("sync");
+  write("docs/0.md", "Cambió.");
   // Other formats have no pages.
   assert.equal(run("open", "--print", "preaviso es de treinta días").stdout, `${join(root, "docs/a.md")}\n`);
   assert.deepEqual(run("open", "--print", "no está"), { status: 1, stdout: "", stderr: "The quote is not in the indexed text.\n" });

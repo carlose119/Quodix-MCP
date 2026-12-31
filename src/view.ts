@@ -23,11 +23,12 @@ export async function findPassage(project: Project, store: Store, target: string
     const found = store.citation(target);
     if (!found) throw new UserError(`Unknown citation: ${target}. Its document may have changed. Search again.`);
     const { hit, documentId, firstBlock, lastBlock } = found;
+    if (path !== undefined && path !== hit.path) throw new UserError(`The citation ${target} is from ${hit.path}, not from ${path}.`);
     return { ...hit, boxes: store.boxes(documentId, firstBlock, lastBlock) };
   }
   const { matches } = await verifyQuote(project, store, target, path);
   if (!matches.length) throw new UserError("The quote is not in the indexed text.");
-  return matches[0]!;
+  return matches.find(({ file }) => file === "current") ?? matches[0]!;
 }
 
 const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
